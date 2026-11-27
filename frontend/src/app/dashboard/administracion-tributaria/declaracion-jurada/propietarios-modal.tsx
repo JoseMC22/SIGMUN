@@ -39,6 +39,20 @@ interface Props {
   codPred: string;
 }
 
+/** Formatea una fecha recibida del legacy (Date o string) a dd/MM/yyyy HH:mm:ss.
+ *  Si ya viene en formato dd/MM/yyyy (con o sin hora) la devuelve tal cual. */
+const formatearFecha = (valor: string): string => {
+  if (!valor || !valor.trim()) return "-";
+  const limpio = valor.trim();
+  if (/^\d{2}\/\d{2}\/\d{4}( \d{2}:\d{2}:\d{2})?$/.test(limpio)) {
+    return limpio;
+  }
+  const d = new Date(limpio);
+  if (isNaN(d.getTime())) return limpio;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
+
 export default function PropietariosModal({
   isOpen,
   onClose,
@@ -140,7 +154,7 @@ export default function PropietariosModal({
           {!loading && !error && data.length > 0 && (
             <FieldGroup title="Propietarios" icon={<Users size={13} />}>
               <div className="overflow-x-auto rounded-md border border-slate-200">
-                <table className="w-full text-left">
+                <table className="w-full table-fixed text-left">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-100/70">
                       <th className="px-3 py-1.5 text-[9px] font-semibold uppercase tracking-wider text-slate-500">
@@ -173,7 +187,7 @@ export default function PropietariosModal({
                           {p.Porcen ? `${p.Porcen}%` : "-"}
                         </td>
                         <td className="px-3 py-2 text-[11px] text-slate-600 truncate">
-                          {p.fec_venta || "-"}
+                          {formatearFecha(p.fec_venta)}
                         </td>
                       </tr>
                     ))}
