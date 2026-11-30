@@ -41,9 +41,10 @@ describe('ObrasComplementariasService', () => {
     valor: 123.45,
     descri_gener: 'Descripción general',
   };
-  const saveDto = { ...key, ...data };
+  const saveDto = { anno: '2027', categ: 'A1', ...data };
   const persistedRow: ObraComplementariaRow = {
     ...saveDto,
+    id_instala: '001',
     nestado: 1,
     vhostnm: 'SERVIDOR-01',
     vusernm: 'mvaez',
@@ -167,7 +168,6 @@ describe('ObrasComplementariasService', () => {
     expect(name).toBe(SP_NAME);
     expect(params).toMatchObject({
       Accion: 'ALTA',
-      id_instala: '001',
       anno: '2027',
       categ: null,
       instala: data.instala,
@@ -178,6 +178,7 @@ describe('ObrasComplementariasService', () => {
       vusernm: 'mvaez',
       vhostnm: 'SERVIDOR-01',
     });
+    expect(params).not.toHaveProperty('id_instala');
   });
 
   it('inserta todas las columnas del esquema con accion ALTA', async () => {

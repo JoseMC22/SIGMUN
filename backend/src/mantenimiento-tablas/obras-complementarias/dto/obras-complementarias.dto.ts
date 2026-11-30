@@ -41,13 +41,13 @@ export const ObraComplementariaDataSchema = z.object({
   instala: z
     .string()
     .trim()
-    .min(1, 'La instalación es obligatoria')
-    .max(200, 'La instalación no puede exceder 200 caracteres'),
+    .transform((v) => v.toUpperCase())
+    .pipe(z.string().min(1, 'La instalación es obligatoria').max(200, 'La instalación no puede exceder 200 caracteres')),
   uni_med: z
     .string()
     .trim()
-    .min(1, 'La unidad de medida es obligatoria')
-    .max(15, 'La unidad de medida no puede exceder 15 caracteres'),
+    .transform((v) => v.toUpperCase())
+    .pipe(z.string().min(1, 'La unidad de medida es obligatoria').max(15, 'La unidad de medida no puede exceder 15 caracteres')),
   valor: z.coerce
     .number()
     .min(0, 'El valor debe estar entre 0 y 9999999999.99')
@@ -55,12 +55,15 @@ export const ObraComplementariaDataSchema = z.object({
   descri_gener: z
     .string()
     .trim()
-    .min(1, 'La descripción general es obligatoria')
-    .max(200, 'La descripción general no puede exceder 200 caracteres'),
+    .transform((v) => v.toUpperCase())
+    .pipe(z.string().min(1, 'La descripción general es obligatoria').max(200, 'La descripción general no puede exceder 200 caracteres')),
 });
 
-export const CreateObraComplementariaSchema =
-  ObraComplementariaKeySchema.merge(ObraComplementariaDataSchema);
+export const CreateObraComplementariaSchema = z.object({
+  anno: z.string().regex(/^\d{4}$/, 'El año debe tener 4 dígitos'),
+  categ: CategSchema,
+  ...ObraComplementariaDataSchema.shape,
+});
 
 export const UpdateObraComplementariaSchema = z.object({
   key: ObraComplementariaKeySchema,

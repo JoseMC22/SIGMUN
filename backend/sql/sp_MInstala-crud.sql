@@ -52,6 +52,8 @@ BEGIN
     DECLARE @categHist     nchar(2) = NULL;
     DECLARE @accionHist    varchar(30);
     DECLARE @histCategLen  int;
+    DECLARE @maxId         int;
+    DECLARE @nextId        int;
 
     BEGIN TRY
         IF @Accion IS NULL OR LTRIM(RTRIM(@Accion)) = ''
@@ -164,9 +166,6 @@ BEGIN
         END
 
         /* ---------- validación de clave ---------- */
-        IF @id_instala IS NULL OR LEN(LTRIM(RTRIM(@id_instala))) <> 3
-            THROW 50004, 'id_instala debe tener 3 caracteres.', 1;
-
         IF @anno IS NULL OR LEN(LTRIM(RTRIM(@anno))) <> 4
             THROW 50005, 'anno debe tener 4 digitos.', 1;
 
@@ -198,6 +197,14 @@ BEGIN
                 OR @valor IS NULL OR @valor < 0 OR @valor > 9999999999.99
                 OR ISNULL(@nestado, 0) NOT IN (0, 1)
                 THROW 50008, 'Datos de alta inválidos.', 1;
+
+            /* El id_instala se genera: número mayor + 1 para ese año, o '001'. */
+            SELECT @maxId = MAX(CAST(id_instala AS int))
+            FROM [Calculo].[TblInstala]
+            WHERE anno = @anno;
+
+            SET @nextId = ISNULL(@maxId, 0) + 1;
+            SET @id_instala = RIGHT('000' + CAST(@nextId AS varchar(3)), 3);
 
             IF EXISTS (
                 SELECT 1 FROM [Calculo].[TblInstala]

@@ -135,7 +135,6 @@ export class ObrasComplementariasService {
         SP_NAME,
         {
           Accion: 'ALTA',
-          id_instala: dto.id_instala,
           anno: dto.anno,
           categ: dto.categ,
           instala: dto.instala,

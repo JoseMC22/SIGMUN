@@ -111,3 +111,9 @@ E6: Implementación del botón "Copiar año". SP `backend/sql/sp_MInstala-crud.s
 E7: SP actualizado para insertar también en `Calculo.Tbldinstala` (`id_instala`, `anno`, `valor = 1.00`, `operador`, `estacion`, `fech_ing`) tanto en la acción `ALTA` como en `COPIAR_ANIO`. `id_tbl` es autoincremental; `operador` y `estacion` son nullable varchar(50).
 
 E8: Ajustes UI finales: botones "Copiar año" y "Nueva obra" agrupados sin separación (esquinas redondeadas compartidas) en `page.tsx`; campo "Instalación" del modal convertido a `<textarea rows={5}>` en `obra-complementaria-form-modal.tsx`.
+
+L13: "tienes razon no es identity, el valor de id instalacion debe ser el número mayor mas uno que exista para ese año, caso que no exista debe ser por defedcto '001' y el texto debe ser de solo lectura" — el usuario aclara que `id_instala` no es identity; se genera como `MAX(id_instala)+1` por año, default `'001'`, y en la UI es de solo lectura.
+
+L14: "la instalacion, unidad de medida y descripcion general deben registrarse en mayusculas" — los tres campos de texto se normalizan a mayúsculas.
+
+E9: SP `ALTA` genera `id_instala` automáticamente (máximo + 1 por año, `RIGHT('000'+n,3)`, default `'001'`); se quitó la validación `50004` de longitud de `id_instala` en ALTA. Backend: `CreateObraComplementariaSchema` ya no requiere `id_instala` y los campos `instala`/`uni_med`/`descri_gener` se transforman a mayúsculas. Frontend: `id_instala` readonly con placeholder "Auto", y los tres campos de texto aplican `.toUpperCase()` al escribir. Tests: backend 26 verdes, frontend 6 verdes.
