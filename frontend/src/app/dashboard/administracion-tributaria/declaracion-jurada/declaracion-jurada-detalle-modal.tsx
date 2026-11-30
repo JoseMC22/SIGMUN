@@ -543,7 +543,6 @@ export default function DeclaracionJuradaDetalleModal({
                               />
                             </td>
                             <td className="px-1 py-1">
-                              {/* TODO: conectar con las pantallas de la app nueva (Características / Propietarios / Reporte HR / Historial aún no implementadas) */}
                               <div className="flex items-center justify-start gap-[1px]">
                                 <button
                                   type="button"
@@ -571,13 +570,6 @@ export default function DeclaracionJuradaDetalleModal({
                                   className="rounded p-[2px] text-slate-500 transition hover:bg-slate-200 hover:text-sat-navy"
                                 >
                                   <Users size={12} />
-                                </button>
-                                <button
-                                  type="button"
-                                  title="Reporte HR"
-                                  className="rounded p-[2px] text-slate-500 transition hover:bg-slate-200 hover:text-sat-navy"
-                                >
-                                  <FileText size={12} />
                                 </button>
                                 <button
                                   type="button"
