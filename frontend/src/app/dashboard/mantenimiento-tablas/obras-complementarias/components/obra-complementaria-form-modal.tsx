@@ -93,10 +93,10 @@ export default function ObraComplementariaFormModal({
       id_instala: idInstala.trim(),
       anno: anno.trim(),
       categ: categ.trim() || null,
-      instala: instala.trim(),
-      uni_med: uniMed.trim(),
+      instala: instala.trim().toUpperCase(),
+      uni_med: uniMed.trim().toUpperCase(),
       valor: valor.trim() === "" ? Number.NaN : Number(valor),
-      descri_gener: descriGener.trim(),
+      descri_gener: descriGener.trim().toUpperCase(),
     };
     const validationMessage = validate(payload);
     if (validationMessage) {
@@ -119,7 +119,7 @@ export default function ObraComplementariaFormModal({
         body: JSON.stringify(
           isEdit
             ? { key: toObraComplementariaKey(payload), data }
-            : payload,
+            : { anno: payload.anno, categ: payload.categ, ...data },
         ),
       });
 
@@ -193,12 +193,14 @@ export default function ObraComplementariaFormModal({
                 type="text"
                 maxLength={3}
                 value={idInstala}
-                readOnly={isEdit}
-                onChange={(event) => setIdInstala(event.target.value)}
-                className={isEdit ? readOnlyClass : inputClass}
-                autoFocus={!isEdit}
-                required
+                readOnly
+                placeholder="Auto"
+                className={readOnlyClass}
+                aria-describedby="oc-id-instala-help"
               />
+              <p id="oc-id-instala-help" className="mt-1 text-[10px] text-slate-600">
+                Se genera automáticamente.
+              </p>
             </div>
             <div>
               <label htmlFor="oc-anno" className={labelClass}>
@@ -247,7 +249,7 @@ export default function ObraComplementariaFormModal({
               rows={5}
               maxLength={200}
               value={instala}
-              onChange={(event) => setInstala(event.target.value)}
+              onChange={(event) => setInstala(event.target.value.toUpperCase())}
               className={`${inputClass} resize-none`}
               autoFocus={isEdit}
               required
@@ -264,7 +266,7 @@ export default function ObraComplementariaFormModal({
                 type="text"
                 maxLength={15}
                 value={uniMed}
-                onChange={(event) => setUniMed(event.target.value)}
+                onChange={(event) => setUniMed(event.target.value.toUpperCase())}
                 className={inputClass}
                 required
               />
@@ -297,7 +299,7 @@ export default function ObraComplementariaFormModal({
               maxLength={200}
               rows={3}
               value={descriGener}
-              onChange={(event) => setDescriGener(event.target.value)}
+              onChange={(event) => setDescriGener(event.target.value.toUpperCase())}
               className={`${inputClass} resize-y`}
               required
             />
