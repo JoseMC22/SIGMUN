@@ -179,170 +179,217 @@ describe('DeclaracionJuradaService — getPredioData', () => {
 
   beforeEach(() => {
     db = {
-      executeProcedure: jest
-        .fn()
-        .mockResolvedValue({ recordset: [], recordsets: [] }),
+      executeProcedure: jest.fn().mockResolvedValue({ recordset: [], recordsets: [] } as any),
     };
     service = new DeclaracionJuradaService(db as unknown as DatabaseService);
   });
 
   it('lanza error si el predio no existe', async () => {
-    db.executeProcedure.mockResolvedValue({ recordset: [], recordsets: [] } as never);
+    db.executeProcedure.mockResolvedValue({ recordset: [], recordsets: [] } as any);
 
     await expect(
       service.getPredioData('0279126', '2026', '000172956', '0001', '0001'),
     ).rejects.toThrow('Predio no encontrado.');
   });
 
-  it('mapea los campos posicionales del SP a PredioDataResult', async () => {
-    // Simula el recordset posicional del legacy sp_VistaPred @msquery=1
-    // Índices según legacy prediosAction (0-89)
-    const v = new Array(90).fill('');
-    v[1] = '0279126';        // codigo
-    v[2] = '2026';           // anno
-    v[3] = '000172956';      // cod_pred
-    v[4] = '0001';           // anexo
-    v[5] = '0001';           // sub_anexo
-    v[7] = 'AV001';          // cod_via
-    v[11] = '123';           // nro
-    v[12] = 'A';             // num_dpto
-    v[8] = '10';             // num_mza
-    v[9] = '20';             // num_lote
-    v[10] = '5';             // num_sublote
-    v[13] = 'Av. Principal'; // direccion
-    v[14] = '05';            // cmbCondicion
-    v[15] = '01';            // cmbUso
-    v[16] = '02';            // cmbEstadoConst
-    v[17] = '1';             // cbtipopredio / cmbTipPredio
-    v[18] = '1000';          // sum_luz
-    v[19] = '2000';          // sum_agua
-    v[20] = '1';             // chbLicencia
-    v[21] = '1';             // chbConformidad
-    v[22] = '1';             // chbDeclaracionFab
-    v[23] = '2';             // txtNroPiso
-    v[24] = '3';             // txtNroCond
-    v[27] = '0';             // chbVendido
-    v[29] = '15.50';         // frontis
-    v[31] = '200.00';        // area_terreno
-    v[32] = '10.00';         // area_comun
-    v[33] = '50000';         // txtArancel
-    v[34] = '100000';        // txtTerreno
-    v[35] = '200000';        // txtConstruccion
-    v[36] = '30000';         // txtInstalaciones
-    v[37] = '330000';        // txtAutovaluo
-    v[38] = '100';           // txtPorcenPropiedad
-    v[40] = '1';             // chAfectoPred
-    v[41] = '1';             // afec_arbitrios
-    v[42] = '01';            // afec_arb_desde
-    v[43] = '12';            // afec_arb_hasta
-    v[47] = 'Observación del predio'; // obs
-    v[49] = 'usuario1';      // usuario
-    v[50] = 'PC01';          // estacion
-    v[51] = '2026-01-15';    // fechmod
-    v[52] = '15/01/2020';    // fec_compra
-    v[53] = '01/01/1900';    // fec_venta (debe quedar vacío)
-    v[54] = 'Av. Principal'; // nombre_via
-    v[55] = 'Urb. Central';  // nombre_cp
-    v[56] = 'Obs arbitrios'; // txtArbObs
-    v[59] = '50.00';         // area_uso
-    v[60] = '456';           // nro2
-    v[61] = 'A';             // letra
-    v[62] = 'B';             // letra2
-    v[63] = '03';            // cmbInterior
-    v[64] = 'Zona Norte';    // sector_detalle
-    v[65] = '5.00';          // fondo
-    v[67] = '04';            // cmbCondicionpredio
-    v[68] = '05';            // cmbSituacionPredio
-    v[69] = '01';            // txtDocEspecial
-    v[70] = 'DOC-123';       // txtNroDocEspecial
-    v[71] = '01/01/1900';    // txtFechDocEspecial -> vacío
-    v[72] = '01/01/1900';    // txtFechDocEspecialInicial -> vacío
-    v[73] = '01/01/1900';    // txtFechDocEspecialFinal -> vacío
-    v[74] = 'Escritura';     // txtSituacionDocumento
-    v[75] = 'REG-001';       // txtSituacionNroDoc
-    v[76] = '01/01/1900';    // txtSituacionFechDoc -> vacío
-    v[77] = '2026-06-01';    // fecha_fiscalizacion
-    v[78] = 'FISC-001';      // nro_fiscalizacion
-    v[79] = '01';            // tipo_edificio_id
-    v[80] = 'Edif. Central'; // nombre_edificio
-    v[81] = '2';             // piso
-    v[82] = 'A-101';         // numero_interno
-    v[83] = 'B';             // letra_interno
-    v[84] = '01';            // tipo_ingreso_id
-    v[85] = 'Ing. Principal'; // nombre_ingreso
-    v[86] = '01';            // tipo_agrupamiento_id
-    v[87] = 'Agrup. Comercial'; // nombre_agrupamiento
-    v[88] = '100';           // txtPorcenConstruccion
-    v[89] = 'Observación completa del predio para mantenimiento'; // Observacionpredio
+  it('ejecuta Rentas.sp_VistaPred con msquery=1 y las claves del predio', async () => {
+    db.executeProcedure.mockResolvedValue({ recordset: [{ codigo: '0279126' }], recordsets: [] } as any);
 
-    db.executeProcedure.mockResolvedValue({ recordset: [v], recordsets: [] } as never);
+    await service.getPredioData('0279126', '2026', '000172956', '0001', '0001');
 
-    const result = await service.getPredioData(
-      '0279126',
-      '2026',
-      '000172956',
-      '0001',
-      '0001',
-    );
+    const [procedure, params] = db.executeProcedure.mock.calls[0] as unknown[];
+    expect(procedure).toBe('[Rentas].[sp_VistaPred]');
+    expect(params).toMatchObject({
+      msquery: 1,
+      codigo: '0279126',
+      anno: '2026',
+      cod_pred: '000172956',
+      anexo: '0001',
+      sub_anexo: '0001',
+    });
+  });
 
-    expect(result).toBeDefined();
-    expect(result.codigo).toBe('0279126');
-    expect(result.anno).toBe('2026');
-    expect(result.codPred).toBe('000172956');
-    expect(result.anexo).toBe('0001');
-    expect(result.subAnexo).toBe('0001');
-    
+  // Fila real devuelta por Rentas.sp_VistaPred @msquery=1 (columnas clave
+  // verificadas contra la BD). El mapeo es POR NOMBRE: el SP trae columnas
+  // sin nombre que colapsan en la clave '' del objeto y rompen cualquier
+  // lectura posicional.
+  const filaReal = (): Record<string, unknown> => ({
+    codigo: '0279126',
+    anno: '2026',
+    cod_pred: '000172956',
+    tipo_pred: '1',
+    anexo: '0001',
+    sub_anexo: '0001',
+    id_via: '0010204500-01',
+    num_manz: 'B',
+    num_lote: '13',
+    num_call: 'S/N',
+    num_depa: '',
+    referenc: 'LA RINCONADA DE HUACACHINA',
+    id_condi: '04',
+    id_uso: '004',
+    id_estado: '02',
+    id_tipo: '01',
+    suministro_luz: '',
+    suministro_agua: '',
+    lice_cons: false,
+    conf_obra: false,
+    decl_fabr: false,
+    num_pisos: '2',
+    num_condo: '1',
+    // datetime -> Date en node-mssql
+    fec_compra: new Date(1900, 0, 1),
+    fec_venta: new Date(2009, 11, 5),
+    venta_pre: true,
+    ubi_par: '',
+    frontis: '0.00',
+    area_terreno: '210.00',
+    area_comun: '120.40',
+    arancel: '0.00',
+    val_total_terreno: '183.00',
+    val_total_constru: '22033.20',
+    val_total_instala: '154489.20',
+    val_autoavaluo: '10012.89',
+    porcen_propiedad: '186535.29',
+    total_autoavaluo: '100.00',
+    afec_pred: true,
+    afec_arbitrios: true,
+    arbitrios_desde: '01',
+    arbitrios_hasta: '12',
+    afec_serenazgo: false,
+    serenazgo_desde: '01',
+    serenazgo_hasta: '12',
+    observacion: '',
+    nestado: '1',
+    operador: 'mvaez',
+    estacion: 'INFOSAT01',
+    f_ultima_modifi: new Date(2026, 0, 16, 7, 16, 58),
+    // columnas sin nombre: node-mssql las deja en la clave ''
+    '': '05/12/2009',
+    nombre_cp: 'URB. LA RINCONADA DE HUACACHINA II ETAPA',
+    nombre_via: 'MZ LA RINCONADA DE HUACACHINA II ETAPA',
+    arb_observacion: '',
+    id_tipoadqui: '',
+    id_tipo_motivo: '',
+    area_ocupada: '0.00',
+    numero2: '',
+    letra: '',
+    letra2: '',
+    tipo_interior_id: '',
+    nom_zona: 'ZONA04',
+    fondo: '0.00',
+    motivo_declaracion_id: '',
+    cond_espe_predio_id: '',
+    situacion_predio_id: '',
+    cond_espe_documento: '',
+    cond_espe_nrodocumento: '',
+    cond_espe_fecha: new Date(1900, 0, 1),
+    cond_espe_fecha_inicio: new Date(1900, 0, 1),
+    cond_espe_fecha_fin: new Date(1900, 0, 1),
+    situacion_documento: '',
+    situacion_nrodocumento: '',
+    situacion_fecha: new Date(1900, 0, 1),
+    tipo_edificio_id: '',
+    nombre_edificio: '',
+    piso: '',
+    numero_interno: '',
+    letra_interno: '',
+    tipo_ingreso_id: '',
+    nombre_ingreso: '',
+    tipo_agrupamiento_id: '',
+    nombre_agrupamiento: '',
+    porcen_construccion: '100.00',
+    observacionpredio: 'OBSERVACION DE PRUEBA',
+  });
+
+  it('mapea las columnas por NOMBRE (no por posición)', async () => {
+    db.executeProcedure.mockResolvedValue({ recordset: [filaReal()], recordsets: [] } as any);
+
+    const r = await service.getPredioData('0279126', '2026', '000172956', '0001', '0001');
+
+    // Identificadores
+    expect(r.codigo).toBe('0279126');
+    expect(r.anno).toBe('2026');
+    expect(r.codPred).toBe('000172956');
+    expect(r.anexo).toBe('0001');
+    expect(r.subAnexo).toBe('0001');
+
     // Ubicación
-    expect(result.cbtipopredio).toBe('1');
-    expect(result.txtCvia).toBe('AV001');
-    expect(result.txtVia).toBe('Av. Principal');
-    expect(result.txtCp).toBe('Urb. Central');
-    expect(result.txtDir).toBe('Av. Principal');
-    expect(result.txtNro).toBe('123');
-    expect(result.txtMza).toBe('10');
-    expect(result.txtLte).toBe('20');
-    expect(result.txtSubLte).toBe('5');
-    expect(result.txtFrontis).toBe('15.50');
-    
+    expect(r.cbtipopredio).toBe('1');
+    expect(r.txtCvia).toBe('0010204500-01');
+    expect(r.txtVia).toBe('MZ LA RINCONADA DE HUACACHINA II ETAPA');
+    expect(r.txtCp).toBe('URB. LA RINCONADA DE HUACACHINA II ETAPA');
+    expect(r.txtSector).toBe('ZONA04');
+    expect(r.txtDir).toBe('LA RINCONADA DE HUACACHINA');
+    expect(r.txtNro).toBe('S/N');
+    expect(r.txtMza).toBe('B');
+    expect(r.txtLte).toBe('13');
+    expect(r.txtFrontis).toBe('0.00');
+
     // Características
-    expect(result.cmbUso).toBe('01');
-    expect(result.cmbTipPredio).toBe('1');
-    expect(result.cmbEstadoConst).toBe('02');
-    expect(result.cmbCondicion).toBe('05');
-    expect(result.txtAreaTerreno).toBe('200.00');
-    expect(result.txtAreaComun).toBe('10.00');
-    expect(result.txtPorcenPropiedad).toBe('100');
-    expect(result.txtPorcenConstruccion).toBe('100');
-    expect(result.txtFecAdqui).toBe('15/01/2020');
-    expect(result.txtFecTrans).toBe(''); // 01/01/1900 -> vacío
-    
-    // Checkboxes
-    expect(result.chAfectoPred).toBe('1');
-    expect(result.chbVendido).toBe('0');
-    expect(result.chbLicencia).toBe('1');
-    expect(result.chbConformidad).toBe('1');
-    expect(result.chbDeclaracionFab).toBe('1');
-    
-    // Condición especial
-    expect(result.txtDocEspecial).toBe('01');
-    expect(result.txtNroDocEspecial).toBe('DOC-123');
-    expect(result.txtFechDocEspecial).toBe('');
-    
-    // Edificio
-    expect(result.cmbTipoEdificio).toBe('01');
-    expect(result.txtNomEdificio).toBe('Edif. Central');
-    expect(result.txtPiso).toBe('2');
-    
-    // Resumen
-    expect(result.txtTerreno).toBe('100000');
-    expect(result.txtConstruccion).toBe('200000');
-    expect(result.txtInstalaciones).toBe('30000');
-    expect(result.txtAutovaluo).toBe('330000');
-    
+    expect(r.cmbUso).toBe('004');
+    expect(r.cmbTipPredio).toBe('01');
+    expect(r.cmbEstadoConst).toBe('02');
+    expect(r.cmbCondicion).toBe('04');
+    expect(r.txtNroCond).toBe('1');
+    expect(r.txtNroPiso).toBe('2');
+    expect(r.txtAreaTerreno).toBe('210.00');
+    expect(r.txtAreaComun).toBe('120.40');
+    expect(r.txtPorcenPropiedad).toBe('186535.29');
+    expect(r.txtPorcenConstruccion).toBe('100.00');
+    expect(r.txtAreaUso).toBe('0.00');
+
+    // Resumen del predio
+    expect(r.txtTerreno).toBe('183.00');
+    expect(r.txtConstruccion).toBe('22033.20');
+    expect(r.txtInstalaciones).toBe('154489.20');
+    expect(r.txtAutovaluo).toBe('10012.89');
+
+    // Arbitrios
+    expect(r.txtArbAfecto).toBe('1');
+    expect(r.cbAfectMesDesde).toBe('01');
+    expect(r.cbAfectMesHasta).toBe('12');
+
     // Auditoría
-    expect(result.usuario).toBe('usuario1');
-    expect(result.estacion).toBe('PC01');
-    expect(result.fechmod).toBe('2026-01-15');
+    expect(r.usuario).toBe('mvaez');
+    expect(r.estacion).toBe('INFOSAT01');
+    expect(r.fechmod).toBe('2026-01-16 07:16:58');
+  });
+
+  it('normaliza los bit de SQL Server a "1" / "0"', async () => {
+    db.executeProcedure.mockResolvedValue({ recordset: [filaReal()], recordsets: [] } as any);
+
+    const r = await service.getPredioData('0279126', '2026', '000172956', '0001', '0001');
+
+    expect(r.chAfectoPred).toBe('1');   // afec_pred = true
+    expect(r.chbVendido).toBe('1');     // venta_pre = true
+    expect(r.chbLicencia).toBe('0');    // lice_cons = false
+    expect(r.chbConformidad).toBe('0'); // conf_obra = false
+    expect(r.chbDeclaracionFab).toBe('0'); // decl_fabr = false
+  });
+
+  it('convierte los datetime a YYYY-MM-DD y vacía el centinela 01/01/1900', async () => {
+    db.executeProcedure.mockResolvedValue({ recordset: [filaReal()], recordsets: [] } as any);
+
+    const r = await service.getPredioData('0279126', '2026', '000172956', '0001', '0001');
+
+    expect(r.txtFecAdqui).toBe('');          // 01/01/1900 -> sin fecha
+    expect(r.txtFecTrans).toBe('2009-12-05'); // valor real
+    expect(r.txtFechDocEspecial).toBe('');
+    expect(r.txtFechDocEspecialInicial).toBe('');
+    expect(r.txtFechDocEspecialFinal).toBe('');
+    expect(r.txtSituacionFechDoc).toBe('');
+  });
+
+  it('no rompe con filas donde faltan columnas', async () => {
+    db.executeProcedure.mockResolvedValue({ recordset: [{ codigo: '0279126' }], recordsets: [] } as any);
+
+    const r = await service.getPredioData('0279126', '2026', '000172956', '0001', '0001');
+
+    expect(r.codigo).toBe('0279126');
+    expect(r.txtAreaTerreno).toBe('');
+    expect(r.chAfectoPred).toBe('0');
+    expect(r.txtFecAdqui).toBe('');
   });
 });
 
