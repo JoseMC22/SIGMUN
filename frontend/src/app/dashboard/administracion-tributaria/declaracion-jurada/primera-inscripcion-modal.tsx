@@ -487,6 +487,9 @@ export default function PrimeraInscripcionModal({
   razonSocial,
   annoSeleccionado,
   tipoMov = "N",
+  codPred: codPredProp = "",
+  anexo: anexoProp = "",
+  subAnexo: subAnexoProp = "",
   onSaved,
 }: Props) {
   const modalId = useModalStack(isOpen);
@@ -542,15 +545,18 @@ export default function PrimeraInscripcionModal({
       if (!cancelled) setCombosLoading(false);
     });
 
-    // En modo edición (E), cargar datos del predio existente
-    if (tipoMov === "E" && codPred && anexo) {
+    // En modo edición (E), cargar datos del predio existente.
+    // Se usan los PROPS (codPredProp/anexoProp/subAnexoProp), no el estado
+    // local: el estado arranca vacío y recién se llena con lo que devuelve
+    // este mismo efecto, así que leerlo acá haría que la carga nunca corra.
+    if (tipoMov === "E" && codPredProp && anexoProp) {
       const loadPredioData = async () => {
         const res = await getPredioDataAction(
           codigoContribuyente,
           annoSeleccionado,
-          codPred,
-          anexo,
-          subAnexo ?? "",
+          codPredProp,
+          anexoProp,
+          subAnexoProp,
         );
         if (cancelled) return;
         if (res.success) {
@@ -658,7 +664,11 @@ export default function PrimeraInscripcionModal({
       loadPredioData();
     }
     return () => { cancelled = true; };
-  }, [isOpen, annoSeleccionado, tipoMov, codPred, anexo, subAnexo]);
+    // codPred/anexo/subAnexo locales NO van en deps: se llenan dentro del
+    // efecto y re-dispararían el fetch en loop. La identidad del predio la
+    // dan los props.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, annoSeleccionado, tipoMov, codPredProp, anexoProp, subAnexoProp, codigoContribuyente]);
 
   // Ocultar tab Construcciones si el predio es sin construcción (estado = '01')
   useEffect(() => {
