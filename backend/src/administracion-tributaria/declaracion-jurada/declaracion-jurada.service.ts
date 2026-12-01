@@ -3870,7 +3870,14 @@ export class DeclaracionJuradaService {
   /**
    * Obtener datos completos de un predio para edición (Mantenimiento de Predios).
    * Legacy: Rentas.sp_VistaPred @msquery=1 (prediosAction).
-   * Mapea el resultado posicional del SP (índices 0-89).
+   *
+   * El SP devuelve columnas CON NOMBRE, pero incluye 4 columnas sin nombre
+   * ([No name 1..4]) que node-mssql colapsa en la misma clave '' del objeto
+   * de fila. Eso desplaza cualquier lectura posicional (Object.values) a
+   * partir de la primera columna anónima, así que el mapeo se hace por
+   * NOMBRE de columna. Las 4 anónimas (fec_compra/fec_venta duplicadas y
+   * fecha/nro de fiscalización) se resuelven por su equivalente nombrado o
+   * quedan vacías.
    */
   async getPredioData(
     codigo: string,
@@ -3879,122 +3886,198 @@ export class DeclaracionJuradaService {
     anexo: string,
     subAnexo: string,
   ): Promise<PredioDataResult> {
-    const result = await this.db.executeProcedure<any>('[Rentas].[sp_VistaPred]', {
-      msquery: 1,
-      codigo: codigo ?? '',
-      anno: anno ?? '',
-      cod_pred: codPred ?? '',
-      anexo: anexo ?? '',
-      sub_anexo: subAnexo ?? '',
-    });
+    const result = await this.db.executeProcedure<Record<string, unknown>>(
+      '[Rentas].[sp_VistaPred]',
+      {
+        msquery: 1,
+        codigo: codigo ?? '',
+        anno: anno ?? '',
+        cod_pred: codPred ?? '',
+        anexo: anexo ?? '',
+        sub_anexo: subAnexo ?? '',
+      },
+    );
 
-    const row = result.recordset?.[0] as { [key: string]: unknown } | undefined;
+    const row = result.recordset?.[0];
     if (!row) {
       throw new Error('Predio no encontrado.');
     }
 
-    const v = Object.values(row).map((x) => String(x ?? '').trim());
-    const get = (i: number) => v[i] ?? '';
+    /** Texto de una columna, tolerante a null/undefined y con trim. */
+    const s = (key: string): string => {
+      const raw = row[key];
+      if (raw === null || raw === undefined) return '';
+      return String(raw).trim();
+    };
 
-    // Helper para fechas 01/01/1900 -> vacío
-    const fixDate = (val: string) => (val === '01/01/1900' ? '' : val);
+    /**
+     * Bandera (bit de SQL Server). node-mssql entrega boolean, pero se
+     * aceptan también '1'/'0' y los textos de SSMS por robustez.
+     */
+    const b = (key: string): string => {
+      const raw = row[key];
+      if (typeof raw === 'boolean') return raw ? '1' : '0';
+      const t = String(raw ?? '').trim().toLowerCase();
+      if (t === '1' || t === 'true' || t === 'checked') return '1';
+      return '0';
+    };
+
+    /**
+     * Fecha en formato YYYY-MM-DD (lo que espera <input type="date">).
+     * El SP entrega Date (columna datetime) y el legado usaba 01/01/1900
+     * como centinela de "sin fecha": ambos casos se normalizan.
+     */
+    const d = (key: string): string => {
+      const raw = row[key];
+      if (raw === null || raw === undefined || raw === '') return '';
+      let y: number;
+      let m: number;
+      let day: number;
+      if (raw instanceof Date) {
+        y = raw.getFullYear();
+        m = raw.getMonth() + 1;
+        day = raw.getDate();
+      } else {
+        const t = String(raw).trim();
+        const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
+        const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+        if (dmy) {
+          day = Number(dmy[1]);
+          m = Number(dmy[2]);
+          y = Number(dmy[3]);
+        } else if (iso) {
+          y = Number(iso[1]);
+          m = Number(iso[2]);
+          day = Number(iso[3]);
+        } else {
+          const parsed = new Date(t);
+          if (Number.isNaN(parsed.getTime())) return '';
+          y = parsed.getFullYear();
+          m = parsed.getMonth() + 1;
+          day = parsed.getDate();
+        }
+      }
+      // Centinela del legado: 01/01/1900 = sin fecha.
+      if (y === 1900) return '';
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${y}-${pad(m)}-${pad(day)}`;
+    };
+
+    /**
+     * Fecha-hora en formato YYYY-MM-DD HH:mm:ss (auditoría). El SP entrega
+     * un Date; si ya viene como texto se devuelve tal cual.
+     */
+    const dt = (key: string): string => {
+      const raw = row[key];
+      if (raw === null || raw === undefined || raw === '') return '';
+      if (!(raw instanceof Date)) return String(raw).trim();
+      if (raw.getFullYear() === 1900) return '';
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return (
+        `${raw.getFullYear()}-${pad(raw.getMonth() + 1)}-${pad(raw.getDate())}` +
+        ` ${pad(raw.getHours())}:${pad(raw.getMinutes())}:${pad(raw.getSeconds())}`
+      );
+    };
 
     return {
       // Identificadores
-      codigo: get(1),
-      anno: get(2),
-      codPred: get(3),
-      anexo: get(4),
-      subAnexo: get(5),
-      // Ubicación (índices según legacy prediosAction)
-      cbtipopredio: get(17),
-      txtCvia: get(7),
-      txtVia: get(54),
-      txtCp: get(55),
-      txtSector: get(64),
-      txtArancel: get(33),
-      txtDir: get(13),
-      txtNro: get(11),
-      txtDpto: get(12),
-      txtMza: get(8),
-      txtLte: get(9),
-      txtSubLte: get(10),
-      txtFrontis: get(29),
-      txtNro2: get(60),
-      txtLetra: get(61),
-      txtLetra2: get(62),
-      txtFondo: get(65),
+      codigo: s('codigo'),
+      anno: s('anno'),
+      codPred: s('cod_pred'),
+      anexo: s('anexo'),
+      subAnexo: s('sub_anexo'),
+      // Ubicación
+      cbtipopredio: s('tipo_pred') || '1',
+      txtCvia: s('id_via'),
+      txtVia: s('nombre_via'),
+      txtCp: s('nombre_cp'),
+      txtSector: s('nom_zona'),
+      txtArancel: s('arancel'),
+      txtDir: s('referenc'),
+      txtNro: s('num_call'),
+      txtDpto: s('num_depa'),
+      txtMza: s('num_manz'),
+      txtLte: s('num_lote'),
+      txtSubLte: s('sub_lote'),
+      txtFrontis: s('frontis'),
+      txtNro2: s('numero2'),
+      txtLetra: s('letra'),
+      txtLetra2: s('letra2'),
+      txtFondo: s('fondo'),
       // Características
-      cmbUso: get(15),
-      cmbTipPredio: get(17),
-      cmbEstadoConst: get(16),
-      cmbCondicion: get(14),
-      cmbCondicionpredio: get(67),
-      cmbInterior: get(63),
-      cmbSituacionPredio: get(68),
-      txtNroCond: get(24),
-      txtNroPiso: get(23),
-      txtAreaTerreno: get(31),
-      txtAreaComun: get(32),
-      txtPorcenPropiedad: get(38),
-      txtPorcenConstruccion: get(88),
-      txtAreaUso: get(59),
-      txtFecAdqui: fixDate(get(52)),
-      txtFecTrans: fixDate(get(53)),
-      txtLuz: get(18),
-      txtAgua: get(19),
-      txtObs: get(47),
-      txtObservacionPredio: get(89),
-      chAfectoPred: get(40),
-      chbVendido: get(27),
-      chbLicencia: get(20),
-      chbConformidad: get(21),
-      chbDeclaracionFab: get(22),
+      cmbUso: s('id_uso'),
+      cmbTipPredio: s('id_tipo'),
+      cmbEstadoConst: s('id_estado'),
+      cmbCondicion: s('id_condi'),
+      cmbCondicionpredio: s('cond_espe_predio_id'),
+      cmbInterior: s('tipo_interior_id'),
+      cmbSituacionPredio: s('situacion_predio_id'),
+      txtNroCond: s('num_condo'),
+      txtNroPiso: s('num_pisos'),
+      txtAreaTerreno: s('area_terreno'),
+      txtAreaComun: s('area_comun'),
+      txtPorcenPropiedad: s('porcen_propiedad'),
+      txtPorcenConstruccion: s('porcen_construccion'),
+      txtAreaUso: s('area_ocupada'),
+      txtFecAdqui: d('fec_compra'),
+      txtFecTrans: d('fec_venta'),
+      txtLuz: s('suministro_luz'),
+      txtAgua: s('suministro_agua'),
+      txtObs: s('observacion'),
+      txtObservacionPredio: s('observacionpredio'),
+      chAfectoPred: b('afec_pred'),
+      chbVendido: b('venta_pre'),
+      chbLicencia: b('lice_cons'),
+      chbConformidad: b('conf_obra'),
+      chbDeclaracionFab: b('decl_fabr'),
       // Condición especial
-      txtDocEspecial: get(69),
-      txtNroDocEspecial: get(70),
-      txtFechDocEspecial: fixDate(get(71)),
-      txtFechDocEspecialInicial: fixDate(get(72)),
-      txtFechDocEspecialFinal: fixDate(get(73)),
-      // Situación / Fiscalización
-      txtSituacionDocumento: get(74),
-      txtSituacionNroDoc: get(75),
-      txtSituacionFechDoc: fixDate(get(76)),
-      txtFechaFisca: get(77),
-      txtNroFisca: get(78),
+      txtDocEspecial: s('cond_espe_documento'),
+      txtNroDocEspecial: s('cond_espe_nrodocumento'),
+      txtFechDocEspecial: d('cond_espe_fecha'),
+      txtFechDocEspecialInicial: d('cond_espe_fecha_inicio'),
+      txtFechDocEspecialFinal: d('cond_espe_fecha_fin'),
+      // Situación / Fiscalización (las columnas de fiscalización del SP
+      // son anónimas: no se pueden leer por nombre, quedan vacías).
+      txtSituacionDocumento: s('situacion_documento'),
+      txtSituacionNroDoc: s('situacion_nrodocumento'),
+      txtSituacionFechDoc: d('situacion_fecha'),
+      txtFechaFisca: '',
+      txtNroFisca: '',
       // Edificio / Ingreso / Agrupamiento
-      cmbTipoEdificio: get(79),
-      txtNomEdificio: get(80),
-      txtPiso: get(81),
-      txtNumeroInterno: get(82),
-      txtLetraInterno: get(83),
-      cmbTipoIngreso: get(84),
-      txtNomIngreso: get(85),
-      cmbTipoAgrupamiento: get(86),
-      txtNomAgrupamiento: get(87),
+      cmbTipoEdificio: s('tipo_edificio_id'),
+      txtNomEdificio: s('nombre_edificio'),
+      txtPiso: s('piso'),
+      txtNumeroInterno: s('numero_interno'),
+      txtLetraInterno: s('letra_interno'),
+      cmbTipoIngreso: s('tipo_ingreso_id'),
+      txtNomIngreso: s('nombre_ingreso'),
+      cmbTipoAgrupamiento: s('tipo_agrupamiento_id'),
+      txtNomAgrupamiento: s('nombre_agrupamiento'),
       // Arbitrios
-      txtArbAfecto: get(41),
-      cbAfectMesDesde: get(42),
-      cbAfectMesHasta: get(43),
-      txtArbObs: get(56),
-      txtUbiPar: '',
+      txtArbAfecto: b('afec_arbitrios'),
+      cbAfectMesDesde: s('arbitrios_desde'),
+      cbAfectMesHasta: s('arbitrios_hasta'),
+      txtArbObs: s('arb_observacion'),
+      txtUbiPar: s('ubi_par'),
+      // Los usos de arbitrios (limpieza/barrido/parque/serenazgo) y los
+      // montos vienen de Rentas.sp_UsoArbitrios y sp_VistaPred @msquery=4.
       cb_limpieza: '',
       cb_barrido: '',
       cb_parque: '',
       cb_serenazgo: '',
       // Resumen del predio (bloque superior, solo lectura)
-      txtTerreno: get(34),
-      txtConstruccion: get(35),
-      txtInstalaciones: get(36),
-      txtAutovaluo: get(37),
+      txtTerreno: s('val_total_terreno'),
+      txtConstruccion: s('val_total_constru'),
+      txtInstalaciones: s('val_total_instala'),
+      txtAutovaluo: s('val_autoavaluo'),
       txtBarrido: '',
       txtRecoleccion: '',
       txtParques: '',
       txtSerenazgo: '',
       // Auditoría
-      usuario: get(49),
-      estacion: get(50),
-      fechmod: get(51),
+      usuario: s('operador'),
+      estacion: s('estacion'),
+      fechmod: dt('f_ultima_modifi'),
     };
   }
 
