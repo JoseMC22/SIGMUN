@@ -1217,28 +1217,90 @@ export default function PrimeraInscripcionModal({
 
             {!combosLoading && activeTab === 1 && (
               <>
-                <FieldGroup title="Características del Predio">
+                {/* Agrupacion de fieldsets segun el legado predios_pu.phtml (tab Caracteristicas) */}
+                <FieldGroup title="Descripción">
                   <div className="grid grid-cols-4 gap-2">
                     <div><Lbl>Uso Predio</Lbl><Sel value={f.cmbUso} onChange={(v) => setF({ ...f, cmbUso: v })} options={combos?.cmbUso ?? []} /></div>
-                    <div><Lbl>Tipo Predio</Lbl><Sel value={f.cmbTipPredio} onChange={(v) => setF({ ...f, cmbTipPredio: v })} options={combos?.cmbTipPredio ?? []} /></div>
-                    <div><Lbl>Estado Construcción</Lbl><Sel value={f.cmbEstadoConst} onChange={(v) => setF({ ...f, cmbEstadoConst: v })} options={combos?.cmbEstadoConst ?? []} /></div>
-                    <div><Lbl>Condición Propiedad</Lbl><Sel value={f.cmbCondicion} onChange={(v) => setF({ ...f, cmbCondicion: v })} options={combos?.cmbCondicion ?? []} /></div>
-                    <div><Lbl>Cond. Predio</Lbl><Sel value={f.cmbCondicionpredio} onChange={(v) => setF({ ...f, cmbCondicionpredio: v })} options={combos?.cmbCondicionpredio ?? []} /></div>
+                    <div><Lbl>Ubicación Predio</Lbl><Sel value={f.cmbTipPredio} onChange={(v) => setF({ ...f, cmbTipPredio: v })} options={combos?.cmbTipPredio ?? []} /></div>
+                    <div><Lbl>Estado de Construcción</Lbl><Sel value={f.cmbEstadoConst} onChange={(v) => setF({ ...f, cmbEstadoConst: v })} options={combos?.cmbEstadoConst ?? []} /></div>
+                    <div><Lbl>Condición de la Propiedad</Lbl><Sel value={f.cmbCondicion} onChange={(v) => setF({ ...f, cmbCondicion: v })} options={combos?.cmbCondicion ?? []} /></div>
+                    <div><Lbl>Tipo de Adquisición</Lbl><Sel value={f.cmbTipoAdqui} onChange={(v) => setF({ ...f, cmbTipoAdqui: v })} options={combos?.cmbTipoAdqui ?? []} /></div>
                     <div><Lbl>Tipo Interior</Lbl><Sel value={f.cmbInterior} onChange={(v) => setF({ ...f, cmbInterior: v })} options={combos?.cmbInterior ?? []} /></div>
-                    <div><Lbl>Situación Predio</Lbl><Sel value={f.cmbSituacionPredio} onChange={(v) => setF({ ...f, cmbSituacionPredio: v })} options={combos?.cmbSituacionPredio ?? []} /></div>
-                    <div><Lbl>Nro. Condominantes</Lbl>
+                    <div><Lbl>Nro. Pisos</Lbl><Inp value={f.txtNroPiso} readOnly className="bg-slate-50" /></div>
+                    <div><Lbl>Nro. Cond.</Lbl>
                       <Inp value={f.txtNroCond} readOnly={f.cmbCondicion !== "05"} onChange={(v) => setF({ ...f, txtNroCond: v.replace(/\D/g, "") })} inputMode="numeric" className={f.cmbCondicion !== "05" ? "bg-slate-50" : ""} />
                     </div>
-                    <div><Lbl>Nro. Pisos</Lbl><Inp value={f.txtNroPiso} readOnly className="bg-slate-50" /></div>
-                    <div><Lbl>Área Terreno (m²)</Lbl><NumInp value={f.txtAreaTerreno} onChange={(v) => setF({ ...f, txtAreaTerreno: v })} decimal /></div>
-                    <div><Lbl>Área Común (m²)</Lbl><NumInp value={f.txtAreaComun} onChange={(v) => setF({ ...f, txtAreaComun: v })} decimal /></div>
-                    <div><Lbl>% Propiedad</Lbl><NumInp value={f.txtPorcenPropiedad} onChange={(v) => setF({ ...f, txtPorcenPropiedad: v })} decimal maxLength={6} /></div>
-                    <div><Lbl>% Construcción</Lbl><NumInp value={f.txtPorcenConstruccion} onChange={(v) => setF({ ...f, txtPorcenConstruccion: v })} decimal maxLength={6} /></div>
-                    <div><Lbl>Área Uso (m²)</Lbl><NumInp value={f.txtAreaUso} onChange={(v) => setF({ ...f, txtAreaUso: v })} decimal /></div>
-                    <div><Lbl>Fec. Compra</Lbl><input type="date" value={f.txtFecAdqui} onChange={(e) => setF({ ...f, txtFecAdqui: e.target.value })} className={inputClass} /></div>
-                    <div><Lbl>Fec. Transferencia</Lbl><input type="date" value={f.txtFecTrans} onChange={(e) => setF({ ...f, txtFecTrans: e.target.value })} className={inputClass} /></div>
-                    <div><Lbl>Suministro Luz</Lbl><Inp value={f.txtLuz} onChange={(v) => setF({ ...f, txtLuz: v.toUpperCase() })} maxLength={60} /></div>
-                    <div><Lbl>Suministro Agua</Lbl><Inp value={f.txtAgua} onChange={(v) => setF({ ...f, txtAgua: v.toUpperCase() })} maxLength={60} /></div>
+                    <div><Lbl>Area de Terreno (m²)</Lbl><NumInp value={f.txtAreaTerreno} onChange={(v) => setF({ ...f, txtAreaTerreno: v })} decimal /></div>
+                    <div><Lbl>Area Común (m²)</Lbl><NumInp value={f.txtAreaComun} onChange={(v) => setF({ ...f, txtAreaComun: v })} decimal /></div>
+                    <div><Lbl>% Prop. Terreno</Lbl><NumInp value={f.txtPorcenPropiedad} onChange={(v) => setF({ ...f, txtPorcenPropiedad: v })} decimal maxLength={6} /></div>
+                    <div><Lbl>% Prop. Construc.</Lbl><NumInp value={f.txtPorcenConstruccion} onChange={(v) => setF({ ...f, txtPorcenConstruccion: v })} decimal maxLength={6} /></div>
+                    <div><Lbl>Area Uso (m²)</Lbl><NumInp value={f.txtAreaUso} onChange={(v) => setF({ ...f, txtAreaUso: v })} decimal /></div>
+                    <div><Lbl>Frontis</Lbl><Inp value={f.txtFrontis} onChange={(v) => setF({ ...f, txtFrontis: v })} maxLength={100} /></div>
+                    <div><Lbl>Fondo</Lbl><Inp value={f.txtFondo} onChange={(v) => setF({ ...f, txtFondo: v })} maxLength={100} /></div>
+                    <div className="flex items-end pb-1">
+                      <Chk label="Predio Afecto" checked={f.chAfectoPred} onChange={(v) => setF({ ...f, chAfectoPred: v })} />
+                    </div>
+                  </div>
+                </FieldGroup>
+                <FieldGroup title="Datos compra y/o venta">
+                  <div className="grid grid-cols-4 gap-2">
+                    <div><Lbl>F. Afectación</Lbl><input type="date" value={f.txtFecAdqui} onChange={(e) => setF({ ...f, txtFecAdqui: e.target.value })} className={inputClass} /></div>
+                    <div><Lbl>F. Adquisición</Lbl><input type="date" value={f.txtFecTrans} onChange={(e) => setF({ ...f, txtFecTrans: e.target.value })} className={inputClass} /></div>
+                    <div className="flex items-end pb-1">
+                      <Chk label="Predio Vendido" checked={f.chbVendido} onChange={(v) => setF({ ...f, chbVendido: v })} />
+                    </div>
+                    <div className="flex items-end pb-1">
+                      <Chk label="Calcular Predial" checked={f.chCalPredial} onChange={(v) => setF({ ...f, chCalPredial: v })} />
+                    </div>
+                    <div className="flex items-end pb-1">
+                      <Chk label="Calcular Arbitrios" checked={f.chCalArbitrio} onChange={(v) => setF({ ...f, chCalArbitrio: v })} />
+                    </div>
+                  </div>
+                </FieldGroup>
+                <FieldGroup title="Doc. sobre la construcción">
+                  <div className="grid grid-cols-3 gap-2">
+                    <Chk label="Licencia de Construcción" checked={f.chbLicencia} onChange={(v) => setF({ ...f, chbLicencia: v })} />
+                    <Chk label="Conformidad de Obra" checked={f.chbConformidad} onChange={(v) => setF({ ...f, chbConformidad: v })} />
+                    <Chk label="Declaración de Fábrica" checked={f.chbDeclaracionFab} onChange={(v) => setF({ ...f, chbDeclaracionFab: v })} />
+                  </div>
+                </FieldGroup>
+                <FieldGroup title="Motivo">
+                  <div className="grid grid-cols-4 gap-2">
+                    <div><Lbl>Declaración</Lbl><Sel value={f.cmbMotivoDec} onChange={(v) => setF({ ...f, cmbMotivoDec: v })} options={combos?.cmbMotivoDec ?? []} /></div>
+                    <div><Lbl>Registro</Lbl><Sel value={f.cmbMotivoReg} onChange={(v) => setF({ ...f, cmbMotivoReg: v })} options={combos?.cmbMotivoReg ?? []} /></div>
+                    <div className="col-span-2"><Lbl>Detalle</Lbl>
+                      <textarea
+                        value={f.txtObs}
+                        onChange={(e) => setF({ ...f, txtObs: e.target.value.toUpperCase() })}
+                        maxLength={400}
+                        className={`${inputClass} min-h-[60px] resize-y uppercase`}
+                        placeholder="Detalle"
+                      />
+                    </div>
+                  </div>
+                </FieldGroup>
+                <FieldGroup title="Servicios">
+                  <div className="grid grid-cols-4 gap-2">
+                    <div><Lbl>Sum. Agua</Lbl><Inp value={f.txtAgua} onChange={(v) => setF({ ...f, txtAgua: v.toUpperCase() })} maxLength={60} /></div>
+                    <div><Lbl>Sum. Luz</Lbl><Inp value={f.txtLuz} onChange={(v) => setF({ ...f, txtLuz: v.toUpperCase() })} maxLength={60} /></div>
+                  </div>
+                </FieldGroup>
+                <FieldGroup title="Situación Predio">
+                  <div className="grid grid-cols-4 gap-2">
+                    <div><Lbl>Predio</Lbl><Sel value={f.cmbSituacionPredio} onChange={(v) => setF({ ...f, cmbSituacionPredio: v })} options={combos?.cmbSituacionPredio ?? []} /></div>
+                    <div><Lbl>Documento</Lbl><Inp value={f.txtSituacionDocumento} onChange={(v) => setF({ ...f, txtSituacionDocumento: v.toUpperCase() })} maxLength={50} /></div>
+                    <div><Lbl>Nro Documento</Lbl><Inp value={f.txtSituacionNroDoc} onChange={(v) => setF({ ...f, txtSituacionNroDoc: v.toUpperCase() })} maxLength={50} /></div>
+                    <div><Lbl>Fecha Doc</Lbl><input type="date" value={f.txtSituacionFechDoc} onChange={(e) => setF({ ...f, txtSituacionFechDoc: e.target.value })} className={inputClass} /></div>
+                  </div>
+                </FieldGroup>
+                <FieldGroup title="Condición Especial">
+                  <div className="grid grid-cols-4 gap-2">
+                    <div><Lbl>Condición</Lbl><Sel value={f.cmbCondicionpredio} onChange={(v) => setF({ ...f, cmbCondicionpredio: v })} options={combos?.cmbCondicionpredio ?? []} /></div>
+                    <div><Lbl>Refer. Documento</Lbl><Inp value={f.txtDocEspecial} onChange={(v) => setF({ ...f, txtDocEspecial: v.toUpperCase() })} maxLength={50} /></div>
+                    <div><Lbl>Nro Documento</Lbl><Inp value={f.txtNroDocEspecial} onChange={(v) => setF({ ...f, txtNroDocEspecial: v.toUpperCase() })} maxLength={50} /></div>
+                    <div><Lbl>Fecha Documento</Lbl><input type="date" value={f.txtFechDocEspecial} onChange={(e) => setF({ ...f, txtFechDocEspecial: e.target.value })} className={inputClass} /></div>
+                    <div><Lbl>Fecha Inicial</Lbl><input type="date" value={f.txtFechDocEspecialInicial} onChange={(e) => setF({ ...f, txtFechDocEspecialInicial: e.target.value })} className={inputClass} /></div>
+                    <div><Lbl>Fecha Final</Lbl><input type="date" value={f.txtFechDocEspecialFinal} onChange={(e) => setF({ ...f, txtFechDocEspecialFinal: e.target.value })} className={inputClass} /></div>
                   </div>
                 </FieldGroup>
                 <FieldGroup title="Observación" icon={<span className="text-[10px] text-red-400">Debe ser mayor a 10 caracteres</span>}>
@@ -1249,43 +1311,6 @@ export default function PrimeraInscripcionModal({
                     className={`${inputClass} min-h-[60px] resize-y`}
                     placeholder="Observación obligatoria (mínimo 10 caracteres)"
                   />
-                </FieldGroup>
-                <FieldGroup title="Observaciones Generales">
-                  <Inp value={f.txtObs} onChange={(v) => setF({ ...f, txtObs: v.toUpperCase() })} maxLength={400} placeholder="Observación general" />
-                </FieldGroup>
-                <FieldGroup title="Condición Especial">
-                  <div className="grid grid-cols-4 gap-2">
-                    <div><Lbl>Tipo Doc. Especial</Lbl><Inp value={f.txtDocEspecial} onChange={(v) => setF({ ...f, txtDocEspecial: v.toUpperCase() })} /></div>
-                    <div><Lbl>Nro. Doc. Especial</Lbl><Inp value={f.txtNroDocEspecial} onChange={(v) => setF({ ...f, txtNroDocEspecial: v.toUpperCase() })} /></div>
-                    <div><Lbl>Fecha Doc. Especial</Lbl><input type="date" value={f.txtFechDocEspecial} onChange={(e) => setF({ ...f, txtFechDocEspecial: e.target.value })} className={inputClass} /></div>
-                    <div><Lbl>Fecha Inicio</Lbl><input type="date" value={f.txtFechDocEspecialInicial} onChange={(e) => setF({ ...f, txtFechDocEspecialInicial: e.target.value })} className={inputClass} /></div>
-                    <div className="col-span-2"><Lbl>Fecha Fin</Lbl><input type="date" value={f.txtFechDocEspecialFinal} onChange={(e) => setF({ ...f, txtFechDocEspecialFinal: e.target.value })} className={inputClass} /></div>
-                  </div>
-                </FieldGroup>
-                <FieldGroup title="Situación del Predio / Fiscalización">
-                  <div className="grid grid-cols-4 gap-2">
-                    <div><Lbl>Situación Predio</Lbl><Inp value={f.txtSituacionDocumento} onChange={(v) => setF({ ...f, txtSituacionDocumento: v.toUpperCase() })} /></div>
-                    <div><Lbl>Situación Nro. Doc</Lbl><Inp value={f.txtSituacionNroDoc} onChange={(v) => setF({ ...f, txtSituacionNroDoc: v.toUpperCase() })} /></div>
-                    <div><Lbl>Situación Fecha</Lbl><input type="date" value={f.txtSituacionFechDoc} onChange={(e) => setF({ ...f, txtSituacionFechDoc: e.target.value })} className={inputClass} /></div>
-                    <div><Lbl>Fiscalización</Lbl><Inp value={f.txtFechaFisca} onChange={(v) => setF({ ...f, txtFechaFisca: v.toUpperCase() })} /></div>
-                    <div><Lbl>Nro. Fiscalización</Lbl><Inp value={f.txtNroFisca} onChange={(v) => setF({ ...f, txtNroFisca: v.toUpperCase() })} /></div>
-                  </div>
-                </FieldGroup>
-                <FieldGroup title="Adquisición / Verificaciones">
-                  <div className="grid grid-cols-4 gap-2">
-                    <div><Lbl>Tipo Adquisición</Lbl><Sel value={f.cmbTipoAdqui} onChange={(v) => setF({ ...f, cmbTipoAdqui: v })} options={combos?.cmbTipoAdqui ?? []} /></div>
-                    <div><Lbl>Motivo Régimen</Lbl><Sel value={f.cmbMotivoReg} onChange={(v) => setF({ ...f, cmbMotivoReg: v })} options={combos?.cmbMotivoReg ?? []} /></div>
-                    <div><Lbl>Motivo Declaración</Lbl><Sel value={f.cmbMotivoDec} onChange={(v) => setF({ ...f, cmbMotivoDec: v })} options={combos?.cmbMotivoDec ?? []} /></div>
-                  </div>
-                  <div className="grid grid-cols-6 gap-2 pt-1">
-                    <Chk label="Afecto Predial" checked={f.chAfectoPred} onChange={(v) => setF({ ...f, chAfectoPred: v })} />
-                    <Chk label="Licencia Conformidad" checked={f.chbLicencia} onChange={(v) => setF({ ...f, chbLicencia: v })} />
-                    <Chk label="Conformidad Obra" checked={f.chbConformidad} onChange={(v) => setF({ ...f, chbConformidad: v })} />
-                    <Chk label="Declaración Fábrica" checked={f.chbDeclaracionFab} onChange={(v) => setF({ ...f, chbDeclaracionFab: v })} />
-                    <Chk label="Vendido" checked={f.chbVendido} onChange={(v) => setF({ ...f, chbVendido: v })} />
-                    <Chk label="Calcular Predial" checked={f.chCalPredial} onChange={(v) => setF({ ...f, chCalPredial: v })} />
-                    <Chk label="Calcular Arbitrios" checked={f.chCalArbitrio} onChange={(v) => setF({ ...f, chCalArbitrio: v })} />
-                  </div>
                 </FieldGroup>
               </>
             )}
