@@ -1261,7 +1261,7 @@ export default function PrimeraInscripcionModal({
 
                   {/* Columna 2 de 4: Datos compra y/o venta + Doc. sobre la construccion */}
                   <div className="col-span-2 space-y-3">
-                    <div className="max-w-[220px]">
+                    <div className="max-w-full">
                       <FieldGroup title="Datos compra y/o venta">
                         <div className="space-y-2">
                           <div className="grid grid-cols-2 gap-x-4 gap-y-1"><div><Lbl>F. Afectación:</Lbl><input type="date" value={f.txtFecAdqui} onChange={(e) => setF({ ...f, txtFecAdqui: e.target.value })} className={inputClass} /></div></div>
@@ -1281,7 +1281,7 @@ export default function PrimeraInscripcionModal({
 
                   {/* Columna 3 de 4: Motivo + Servicios */}
                   <div className="col-span-3 space-y-3">
-                    <div className="max-w-[280px]">
+                    <div className="max-w-full">
                       <FieldGroup title="Motivo">
                         <div className="space-y-2">
                           <div className="grid grid-cols-2 gap-x-4 gap-y-1"><div><Lbl>Declaracion:</Lbl><Sel value={f.cmbMotivoDec} onChange={(v) => setF({ ...f, cmbMotivoDec: v })} options={combos?.cmbMotivoDec ?? []} className="selectClass" /></div></div>
@@ -1300,7 +1300,7 @@ export default function PrimeraInscripcionModal({
 
                   {/* Columna 4 de 4: Situación Predio + Condición Especial */}
                   <div className="col-span-3 space-y-3">
-                    <div className="max-w-[280px]">
+                    <div className="max-w-full">
                       <FieldGroup title="Situación Predio">
                         <div className="space-y-2">
                           <div className="grid grid-cols-4 gap-x-4 gap-y-1"><div><Lbl>Predio:</Lbl><Sel value={f.cmbSituacionPredio} onChange={(v) => setF({ ...f, cmbSituacionPredio: v })} options={combos?.cmbSituacionPredio ?? []} className="selectClass" /></div><div><Lbl>Documento:</Lbl><Inp value={f.txtSituacionDocumento} onChange={(v) => setF({ ...f, txtSituacionDocumento: v.toUpperCase() })} maxLength={50} /></div></div>
