@@ -1231,7 +1231,7 @@ export default function PrimeraInscripcionModal({
                 {/* Agrupacion de fieldsets segun predios_pu.phtml (tab Caracteristicas) */}
                 <div className="grid grid-cols-12 gap-4">
                   {/* Columna 1 de 4: Descripcion */}
-                  <div className="col-span-3 space-y-3">
+                  <div className="col-span-4 space-y-3">
                     <FieldGroup title="Descripción">
                       <div className="space-y-2">
                         <div className="grid grid-cols-2 gap-x-4 gap-y-1">
@@ -1258,7 +1258,7 @@ export default function PrimeraInscripcionModal({
                   </div>
 
                   {/* Columna 2 de 4: Datos compra y/o venta + Doc. sobre la construccion */}
-                  <div className="col-span-3 space-y-3">
+                  <div className="col-span-2 space-y-3">
                     <FieldGroup title="Datos compra y/o venta">
                       <div className="space-y-2">
                         <div className="grid grid-cols-2 gap-x-4 gap-y-1"><div><Lbl>F. Afectación:</Lbl><input type="date" value={f.txtFecAdqui} onChange={(e) => setF({ ...f, txtFecAdqui: e.target.value })} className={inputClass} /></div></div>
