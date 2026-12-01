@@ -344,6 +344,8 @@ function Lbl({ children }: { children: ReactNode }) {
   );
 }
 
+const selectClass =
+  "max-w-[220px] rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400";
 const inputClass =
   "w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 placeholder-slate-400 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400";
 const labelClass =
@@ -1232,11 +1234,11 @@ export default function PrimeraInscripcionModal({
                   <FieldGroup title="Descripción">
                     <div className="space-y-2">
                       <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-                        <div><Lbl>Uso Predio:</Lbl><Sel value={f.cmbUso} onChange={(v) => setF({ ...f, cmbUso: v })} options={combos?.cmbUso ?? []} /></div>
-                        <div><Lbl>Ubicacion Predio:</Lbl><Sel value={f.cmbTipPredio} onChange={(v) => setF({ ...f, cmbTipPredio: v })} options={combos?.cmbTipPredio ?? []} /></div>
-                        <div><Lbl>Estado de construcción:</Lbl><Sel value={f.cmbEstadoConst} onChange={(v) => setF({ ...f, cmbEstadoConst: v })} options={combos?.cmbEstadoConst ?? []} /></div>
-                        <div><Lbl>Condición de la propiedad:</Lbl><Sel value={f.cmbCondicion} onChange={(v) => setF({ ...f, cmbCondicion: v })} options={combos?.cmbCondicion ?? []} /></div>
-                        <div><Lbl>Tipo de Adquisición:</Lbl><Sel value={f.cmbTipoAdqui} onChange={(v) => setF({ ...f, cmbTipoAdqui: v })} options={combos?.cmbTipoAdqui ?? []} /></div>
+                        <div><Lbl>Uso Predio:</Lbl><Sel value={f.cmbUso} onChange={(v) => setF({ ...f, cmbUso: v })} options={combos?.cmbUso ?? []} className="selectClass" /></div>
+                        <div><Lbl>Ubicacion Predio:</Lbl><Sel value={f.cmbTipPredio} onChange={(v) => setF({ ...f, cmbTipPredio: v })} options={combos?.cmbTipPredio ?? []} className="selectClass" /></div>
+                        <div><Lbl>Estado de construcción:</Lbl><Sel value={f.cmbEstadoConst} onChange={(v) => setF({ ...f, cmbEstadoConst: v })} options={combos?.cmbEstadoConst ?? []} className="selectClass" /></div>
+                        <div><Lbl>Condición de la propiedad:</Lbl><Sel value={f.cmbCondicion} onChange={(v) => setF({ ...f, cmbCondicion: v })} options={combos?.cmbCondicion ?? []} className="selectClass" /></div>
+                        <div><Lbl>Tipo de Adquisición:</Lbl><Sel value={f.cmbTipoAdqui} onChange={(v) => setF({ ...f, cmbTipoAdqui: v })} options={combos?.cmbTipoAdqui ?? []} className="selectClass" /></div>
                         <div className="col-span-2">
                           <div className="grid grid-cols-2 gap-2">
                             <div><Lbl>Nro. Pisos:</Lbl><Inp value={f.txtNroPiso} readOnly className="bg-slate-50" /></div>
