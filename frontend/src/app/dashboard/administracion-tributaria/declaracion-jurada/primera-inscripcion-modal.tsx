@@ -1212,6 +1212,15 @@ export default function PrimeraInscripcionModal({
                     <div className="col-span-4"><Lbl>Nombre Agrupamiento</Lbl><Inp value={f.txtNomAgrupamiento} onChange={(v) => setF({ ...f, txtNomAgrupamiento: v.toUpperCase() })} maxLength={60} /></div>
                   </div>
                 </FieldGroup>
+                <FieldGroup title="Observación" icon={<span className="text-[10px] text-red-400">Debe ser mayor a 10 caracteres</span>}>
+                  <textarea
+                    value={f.txtObservacionPredio}
+                    onChange={(e) => setF({ ...f, txtObservacionPredio: e.target.value.toUpperCase() })}
+                    maxLength={400}
+                    className={`${inputClass} min-h-[60px] resize-y`}
+                    placeholder="Observación obligatoria (mínimo 10 caracteres)"
+                  />
+                </FieldGroup>
               </>
             )}
 
@@ -1302,15 +1311,6 @@ export default function PrimeraInscripcionModal({
                     <div><Lbl>Fecha Inicial</Lbl><input type="date" value={f.txtFechDocEspecialInicial} onChange={(e) => setF({ ...f, txtFechDocEspecialInicial: e.target.value })} className={inputClass} /></div>
                     <div><Lbl>Fecha Final</Lbl><input type="date" value={f.txtFechDocEspecialFinal} onChange={(e) => setF({ ...f, txtFechDocEspecialFinal: e.target.value })} className={inputClass} /></div>
                   </div>
-                </FieldGroup>
-                <FieldGroup title="Observación" icon={<span className="text-[10px] text-red-400">Debe ser mayor a 10 caracteres</span>}>
-                  <textarea
-                    value={f.txtObservacionPredio}
-                    onChange={(e) => setF({ ...f, txtObservacionPredio: e.target.value.toUpperCase() })}
-                    maxLength={400}
-                    className={`${inputClass} min-h-[60px] resize-y`}
-                    placeholder="Observación obligatoria (mínimo 10 caracteres)"
-                  />
                 </FieldGroup>
               </>
             )}
