@@ -1264,9 +1264,9 @@ export default function PrimeraInscripcionModal({
                     <div className="max-w-full">
                       <FieldGroup title="Datos compra y/o venta">
                         <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-1"><div><Lbl>F. Afectación:</Lbl><input type="date" value={f.txtFecAdqui} onChange={(e) => setF({ ...f, txtFecAdqui: e.target.value })} className={inputClass} /></div></div>
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-1"><div><Lbl>F. Adquisicion:</Lbl><input type="date" value={f.txtFecTrans} onChange={(e) => setF({ ...f, txtFecTrans: e.target.value })} className={inputClass} /></div></div>
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-1"><div className="flex items-end"><Chk label="Predio vendido" checked={f.chbVendido} onChange={(v) => setF({ ...f, chbVendido: v })} /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>F. Afectación:</Lbl><input type="date" value={f.txtFecAdqui} onChange={(e) => setF({ ...f, txtFecAdqui: e.target.value })} className={inputClass} /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>F. Adquisicion:</Lbl><input type="date" value={f.txtFecTrans} onChange={(e) => setF({ ...f, txtFecTrans: e.target.value })} className={inputClass} /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div className="flex items-end"><Chk label="Predio vendido" checked={f.chbVendido} onChange={(v) => setF({ ...f, chbVendido: v })} /></div></div>
                         </div>
                       </FieldGroup>
                       <FieldGroup title="Doc. sobre la construcción">
