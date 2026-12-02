@@ -1249,8 +1249,8 @@ export default function PrimeraInscripcionModal({
                             </div>
                             <div><Lbl>Area de terreno (m2):</Lbl><NumInp value={f.txtAreaTerreno} onChange={(v) => setF({ ...f, txtAreaTerreno: v })} decimal /></div>
                             <div><Lbl>Area Comun (m2):</Lbl><NumInp value={f.txtAreaComun} onChange={(v) => setF({ ...f, txtAreaComun: v })} decimal /></div>
-                            <div className="col-span-2"><div className="flex items-end gap-1"><NumInp value={f.txtPorcenPropiedad} onChange={(v) => setF({ ...f, txtPorcenPropiedad: v })} decimal maxLength={6} /><span className="ml-1 text-slate-500">%</span></div></div>
-                            <div className="col-span-2"><div className="flex items-end gap-1"><NumInp value={f.txtPorcenConstruccion} onChange={(v) => setF({ ...f, txtPorcenConstruccion: v })} decimal maxLength={6} /><span className="ml-1 text-slate-500">%</span></div></div>
+                            <div className="col-span-2"><div><Lbl>% Prop. Terreno:</Lbl><div className="flex items-end gap-1"><NumInp value={f.txtPorcenPropiedad} onChange={(v) => setF({ ...f, txtPorcenPropiedad: v })} decimal maxLength={6} /><span className="ml-1 text-slate-500">%</span></div></div></div>
+                            <div className="col-span-2"><div><Lbl>% Prop Construc:</Lbl><div className="flex items-end gap-1"><NumInp value={f.txtPorcenConstruccion} onChange={(v) => setF({ ...f, txtPorcenConstruccion: v })} decimal maxLength={6} /><span className="ml-1 text-slate-500">%</span></div></div></div>
                             <div className="col-span-2"><div className="grid grid-cols-2 gap-2"><div><Lbl>Area Uso:</Lbl><NumInp value={f.txtAreaUso} onChange={(v) => setF({ ...f, txtAreaUso: v })} decimal /></div><div><Lbl>Frontis:</Lbl><Inp value={f.txtFrontis} onChange={(v) => setF({ ...f, txtFrontis: v })} maxLength={100} /></div></div></div>
                             <div className="col-span-2"><div className="grid grid-cols-2 gap-2"><div><Lbl>Fondo:</Lbl><Inp value={f.txtFondo} onChange={(v) => setF({ ...f, txtFondo: v })} maxLength={100} /></div><div className="flex items-end"><Chk label="Predio Afecto" checked={f.chAfectoPred} onChange={(v) => setF({ ...f, chAfectoPred: v })} /></div></div></div>
                           </div>
@@ -1281,18 +1281,18 @@ export default function PrimeraInscripcionModal({
 
                   {/* Columna 3 de 4: Motivo + Servicios */}
                   <div className="col-span-3 space-y-3">
-                    <div className="max-w-full">
+                    <div className="max-w-[250px]">
                       <FieldGroup title="Motivo">
                         <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-1"><div><Lbl>Declaracion:</Lbl><Sel value={f.cmbMotivoDec} onChange={(v) => setF({ ...f, cmbMotivoDec: v })} options={combos?.cmbMotivoDec ?? []} className="selectClass" /></div></div>
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-1"><div><Lbl>Registro:</Lbl><Sel value={f.cmbMotivoReg} onChange={(v) => setF({ ...f, cmbMotivoReg: v })} options={combos?.cmbMotivoReg ?? []} className="selectClass" /></div></div>
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-1"><div><Lbl>Detalle:</Lbl><textarea value={f.txtObs} onChange={(e) => setF({ ...f, txtObs: e.target.value.toUpperCase() })} maxLength={400} className={`${inputClass} min-h-[60px] resize-y uppercase`} placeholder="Detalle" /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Declaracion:</Lbl><Sel value={f.cmbMotivoDec} onChange={(v) => setF({ ...f, cmbMotivoDec: v })} options={combos?.cmbMotivoDec ?? []} className="selectClass" /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Registro:</Lbl><Sel value={f.cmbMotivoReg} onChange={(v) => setF({ ...f, cmbMotivoReg: v })} options={combos?.cmbMotivoReg ?? []} className="selectClass" /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Detalle:</Lbl><textarea value={f.txtObs} onChange={(e) => setF({ ...f, txtObs: e.target.value.toUpperCase() })} maxLength={400} className={`${inputClass} min-h-[60px] resize-y uppercase`} placeholder="Detalle" /></div></div>
                         </div>
                       </FieldGroup>
                       <FieldGroup title="Servicios">
                         <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-1"><div><Lbl>Sum. Agua:</Lbl><Inp value={f.txtAgua} onChange={(v) => setF({ ...f, txtAgua: v.toUpperCase() })} maxLength={60} /></div></div>
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-1"><div><Lbl>Sum. Luz:</Lbl><Inp value={f.txtLuz} onChange={(v) => setF({ ...f, txtLuz: v.toUpperCase() })} maxLength={60} /></div></div>
+                          <div className="grid grid-cols-2 gap-x-4 gap-y-2"><div><Lbl>Sum. Agua:</Lbl><Inp value={f.txtAgua} onChange={(v) => setF({ ...f, txtAgua: v.toUpperCase() })} maxLength={60} /></div></div>
+                          <div className="grid grid-cols-2 gap-x-4 gap-y-2"><div><Lbl>Sum. Luz:</Lbl><Inp value={f.txtLuz} onChange={(v) => setF({ ...f, txtLuz: v.toUpperCase() })} maxLength={60} /></div></div>
                         </div>
                       </FieldGroup>
                     </div>
@@ -1300,18 +1300,23 @@ export default function PrimeraInscripcionModal({
 
                   {/* Columna 4 de 4: Situación Predio + Condición Especial */}
                   <div className="col-span-3 space-y-3">
-                    <div className="max-w-full">
+                    <div className="max-w-[250px]">
                       <FieldGroup title="Situación Predio">
                         <div className="space-y-2">
-                          <div className="grid grid-cols-4 gap-x-4 gap-y-1"><div><Lbl>Predio:</Lbl><Sel value={f.cmbSituacionPredio} onChange={(v) => setF({ ...f, cmbSituacionPredio: v })} options={combos?.cmbSituacionPredio ?? []} className="selectClass" /></div><div><Lbl>Documento:</Lbl><Inp value={f.txtSituacionDocumento} onChange={(v) => setF({ ...f, txtSituacionDocumento: v.toUpperCase() })} maxLength={50} /></div></div>
-                          <div className="grid grid-cols-4 gap-x-4 gap-y-1"><div><Lbl>Nro Documento:</Lbl><Inp value={f.txtSituacionNroDoc} onChange={(v) => setF({ ...f, txtSituacionNroDoc: v.toUpperCase() })} maxLength={50} /></div><div><Lbl>Fecha Doc:</Lbl><input type="date" value={f.txtSituacionFechDoc} onChange={(e) => setF({ ...f, txtSituacionFechDoc: e.target.value })} className={inputClass} /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Predio:</Lbl><Sel value={f.cmbSituacionPredio} onChange={(v) => setF({ ...f, cmbSituacionPredio: v })} options={combos?.cmbSituacionPredio ?? []} className="selectClass" /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Documento:</Lbl><Inp value={f.txtSituacionDocumento} onChange={(v) => setF({ ...f, txtSituacionDocumento: v.toUpperCase() })} maxLength={50} /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Nro Documento:</Lbl><Inp value={f.txtSituacionNroDoc} onChange={(v) => setF({ ...f, txtSituacionNroDoc: v.toUpperCase() })} maxLength={50} /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Fecha Doc:</Lbl><input type="date" value={f.txtSituacionFechDoc} onChange={(e) => setF({ ...f, txtSituacionFechDoc: e.target.value })} className={inputClass} /></div></div>
                         </div>
                       </FieldGroup>
                       <FieldGroup title="Condición Especial">
                         <div className="space-y-2">
-                          <div className="grid grid-cols-4 gap-x-4 gap-y-1"><div><Lbl>Condición:</Lbl><Sel value={f.cmbCondicionpredio} onChange={(v) => setF({ ...f, cmbCondicionpredio: v })} options={combos?.cmbCondicionpredio ?? []} className="selectClass" /></div><div><Lbl>Refer. Documento:</Lbl><Inp value={f.txtDocEspecial} onChange={(v) => setF({ ...f, txtDocEspecial: v.toUpperCase() })} maxLength={50} /></div></div>
-                          <div className="grid grid-cols-4 gap-x-4 gap-y-1"><div><Lbl>Nro Documento:</Lbl><Inp value={f.txtNroDocEspecial} onChange={(v) => setF({ ...f, txtNroDocEspecial: v.toUpperCase() })} maxLength={50} /></div><div><Lbl>Fecha Documento:</Lbl><input type="date" value={f.txtFechDocEspecial} onChange={(e) => setF({ ...f, txtFechDocEspecial: e.target.value })} className={inputClass} /></div></div>
-                          <div className="grid grid-cols-4 gap-x-4 gap-y-1"><div><Lbl>Fecha Inicial:</Lbl><input type="date" value={f.txtFechDocEspecialInicial} onChange={(e) => setF({ ...f, txtFechDocEspecialInicial: e.target.value })} className={inputClass} /></div><div><Lbl>Fecha Final:</Lbl><input type="date" value={f.txtFechDocEspecialFinal} onChange={(e) => setF({ ...f, txtFechDocEspecialFinal: e.target.value })} className={inputClass} /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Condición:</Lbl><Sel value={f.cmbCondicionpredio} onChange={(v) => setF({ ...f, cmbCondicionpredio: v })} options={combos?.cmbCondicionpredio ?? []} className="selectClass" /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Refer. Documento:</Lbl><Inp value={f.txtDocEspecial} onChange={(v) => setF({ ...f, txtDocEspecial: v.toUpperCase() })} maxLength={50} /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Nro Documento:</Lbl><Inp value={f.txtNroDocEspecial} onChange={(v) => setF({ ...f, txtNroDocEspecial: v.toUpperCase() })} maxLength={50} /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Fecha Documento:</Lbl><input type="date" value={f.txtFechDocEspecial} onChange={(e) => setF({ ...f, txtFechDocEspecial: e.target.value })} className={inputClass} /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Fecha Inicial:</Lbl><input type="date" value={f.txtFechDocEspecialInicial} onChange={(e) => setF({ ...f, txtFechDocEspecialInicial: e.target.value })} className={inputClass} /></div></div>
+                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Fecha Final:</Lbl><input type="date" value={f.txtFechDocEspecialFinal} onChange={(e) => setF({ ...f, txtFechDocEspecialFinal: e.target.value })} className={inputClass} /></div></div>
                         </div>
                       </FieldGroup>
                     </div>
