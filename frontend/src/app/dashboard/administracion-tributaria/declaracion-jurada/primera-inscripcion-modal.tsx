@@ -345,7 +345,7 @@ function Lbl({ children }: { children: ReactNode }) {
 }
 
 const selectClass =
-  "max-w-[220px] rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400";
+  "w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400";
 const inputClass =
   "w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 placeholder-slate-400 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400";
 const labelClass =
