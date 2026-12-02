@@ -517,11 +517,11 @@ export default function CargosNotificacionesPage() {
 
   // ── Render helpers ────────────────────────────────────────
   const label = (text: string, w = "w-24") => (
-    <label className={`${w} text-slate-600`}>{text}</label>
+    <label className={`${w} block text-[9px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5 leading-none`}>{text}</label>
   );
 
   const inputCls =
-    "border border-slate-300 rounded px-2 py-1 leading-tight text-sm text-slate-700 bg-white focus:outline-none focus:ring-1 focus:ring-blue-400";
+    "w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] text-slate-700 placeholder-slate-400 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none";
 
   return (
     <div className="space-y-4">
@@ -590,7 +590,7 @@ export default function CargosNotificacionesPage() {
                 onClick={handleValidar}
                 disabled={validando || esResolucionGerencia}
                 title={esResolucionGerencia ? "Para Resolución de Gerencia use la búsqueda del Código en lugar de Validar" : undefined}
-                className="inline-flex items-center gap-1.5 rounded bg-gray-50 border border-gray-300 px-4 py-1 hover:bg-gray-100 text-gray-700 shadow-sm disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-sat-cyan px-3 py-1.5 text-[11px] font-medium text-white transition hover:bg-cyan-600 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
               >
                 {validando ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
                 Validar
@@ -623,7 +623,7 @@ export default function CargosNotificacionesPage() {
                 placeholder="999999"
                 maxLength={7}
               />
-              <span className="text-slate-600 ml-2">Año Cargo</span>
+              <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider ml-2">Año Cargo</span>
               <input
                 type="text"
                 value={anoCargo}
@@ -633,8 +633,8 @@ export default function CargosNotificacionesPage() {
                 placeholder="9999"
                 maxLength={4}
               />
-              <span className="mx-2 text-gray-400">...</span>
-              <span className="text-slate-600 ml-auto">Monto Valor</span>
+              <span className="mx-2 text-slate-400">...</span>
+              <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider ml-auto">Monto Valor</span>
               <input
                 type="text"
                 value={montoDisplay}
@@ -658,11 +658,11 @@ export default function CargosNotificacionesPage() {
 
         {/* Sección: Detalle del Valor Tributario */}
         <div className="border border-gray-300 rounded p-4 relative pt-6 bg-white/50">
-          <span className="absolute -top-3 left-4 bg-gray-100 px-2 text-gray-700 font-bold italic">Detalle del Valor Tributario</span>
+          <span className="absolute -top-3 left-4 bg-white px-2 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Detalle del Valor Tributario</span>
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-x-[10px] gap-y-2">
               <div className="flex items-center gap-2">
-                <span className="text-slate-600 whitespace-nowrap">Código</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">Código</span>
                 <input
                   type="text"
                   value={detalle.codigo}
@@ -675,7 +675,7 @@ export default function CargosNotificacionesPage() {
                     type="button"
                     onClick={handleBuscarContribuyente}
                     disabled={buscandoContribuyente}
-                    className="inline-flex items-center gap-1.5 rounded bg-gray-50 border border-gray-300 px-4 py-1 hover:bg-gray-100 text-gray-700 shadow-sm disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-sat-cyan px-3.5 py-1.5 text-[11px] font-medium text-white transition hover:bg-cyan-600 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
                   >
                     {buscandoContribuyente ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
                     Buscar
@@ -683,16 +683,16 @@ export default function CargosNotificacionesPage() {
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-slate-600 whitespace-nowrap">Contribuyente</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">Contribuyente</span>
                 <input type="text" value={detalle.contribuyente} readOnly className={`${inputCls} w-150 bg-gray-50`} />
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-slate-600 whitespace-nowrap">Documento Identidad</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">Documento Identidad</span>
                 <input type="text" value={detalle.doc_identidad} readOnly className={`${inputCls} w-30 bg-gray-50`} />
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-30 text-slate-600">Dirección</span>
+              <span className="w-30 text-[9px] font-semibold text-slate-400 uppercase tracking-wider">Dirección</span>
               <input type="text" value={detalle.direccion} readOnly className={`${inputCls} w-250 bg-gray-50`} />
             </div>
           </div>
@@ -700,7 +700,7 @@ export default function CargosNotificacionesPage() {
           {/* Tabla de Tributos */}
           <div className="mt-4 border border-gray-300 rounded overflow-hidden">
             <table className="w-full text-left border-collapse bg-white leading-tight">
-              <thead className="bg-white border-b border-gray-300 text-gray-600 text-xs uppercase font-bold">
+              <thead className="bg-gradient-to-r from-sat-navy to-[#1e3050] text-[11px] font-semibold text-white/90 uppercase">
                 {tributoHeaders.length > 0 ? (
                   <tr>
                     {tributoHeaders.map((h) => (
@@ -744,7 +744,7 @@ export default function CargosNotificacionesPage() {
         {/* Sección: Situación y Visita */}
         <div className="flex gap-4 items-center">
           <div className="flex items-center gap-2">
-            <span className="text-slate-600">Nro Visita</span>
+            <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider">Nro Visita</span>
             <select
               value={nroVisita}
               onChange={(e) => setNroVisita(e.target.value)}
@@ -757,7 +757,7 @@ export default function CargosNotificacionesPage() {
             </select>
           </div>
           <div className="flex items-center gap-2 flex-1">
-            <span className="text-slate-600">Situación</span>
+            <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider">Situación</span>
             <select
               value={situacion}
               onChange={(e) => setSituacion(e.target.value)}
@@ -797,7 +797,7 @@ export default function CargosNotificacionesPage() {
             <div className="p-4 space-y-4">
               <div className="flex flex-wrap items-center gap-x-[10px] gap-y-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-slate-600 whitespace-nowrap">Fecha Notificación</span>
+                  <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">Fecha Notificación</span>
                   <input
                     type="date"
                     value={fNotifica}
@@ -807,7 +807,7 @@ export default function CargosNotificacionesPage() {
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-slate-600 whitespace-nowrap">Parentesco</span>
+                  <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">Parentesco</span>
                   <select value={parentesco} onChange={(e) => setParentesco(e.target.value)} disabled={datosLocked} className={`${inputCls} w-50 bg-gray-50`}>
                     <option value=""></option>
                     {parentescos.map((p) => (
@@ -818,7 +818,7 @@ export default function CargosNotificacionesPage() {
                   </select>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-slate-600 whitespace-nowrap">Firmó</span>
+                  <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">Firmó</span>
                   <select value={firma} onChange={(e) => setFirma(e.target.value)} disabled={datosLocked} className={`${inputCls} w-24`}>
                     <option value=""></option>
                     <option value="1">Sí</option>
@@ -826,23 +826,23 @@ export default function CargosNotificacionesPage() {
                   </select>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-slate-600 whitespace-nowrap">Doc. Identidad</span>
+                  <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">Doc. Identidad</span>
                   <input type="text" value={docIdentidad} onChange={(e) => setDocIdentidad(e.target.value)} readOnly={datosLocked} className={`${inputCls} w-30 bg-gray-50`} />
                 </div>
 
                 <div className="flex items-center gap-2 basis-full">
-                  <span className="text-slate-600 whitespace-nowrap">Nombres</span>
+                  <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">Nombres</span>
                   <input type="text" value={nombres} onChange={(e) => setNombres(e.target.value)} readOnly={datosLocked} className={`${inputCls} w-150 bg-gray-50`} />
-                  <button type="button" disabled={datosLocked} onClick={() => { setNombres(detalle.contribuyente); setDocIdentidad(detalle.doc_identidad); }} className="px-2 py-1 border border-gray-300 rounded bg-gray-50 disabled:opacity-50">...</button>
+                  <button type="button" disabled={datosLocked} onClick={() => { setNombres(detalle.contribuyente); setDocIdentidad(detalle.doc_identidad); }} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50 disabled:opacity-50">...</button>
                 </div>
                 <div className="flex items-center gap-2 basis-full">
-                  <span className="text-slate-600 whitespace-nowrap">Dirección Fiscal</span>
+                  <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">Dirección Fiscal</span>
                   <input type="text" value={direcFiscal} onChange={(e) => setDirecFiscal(e.target.value)} readOnly={datosLocked} className={`${inputCls} w-150 bg-gray-50`} />
-                  <button type="button" disabled={datosLocked} onClick={() => setDirecFiscal(detalle.direccion)} className="px-2 py-1 border border-gray-300 rounded bg-gray-50 disabled:opacity-50">...</button>
+                  <button type="button" disabled={datosLocked} onClick={() => setDirecFiscal(detalle.direccion)} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50 disabled:opacity-50">...</button>
                 </div>
 
                 <div className="flex items-center gap-2 basis-full">
-                  <span className="text-slate-600 whitespace-nowrap">Observación</span>
+                  <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">Observación</span>
                   <input type="text" value={observacion} onChange={(e) => setObservacion(e.target.value)} readOnly={datosLocked} className={`${inputCls} w-150 bg-gray-50`} />
                 </div>
               </div>
@@ -852,7 +852,7 @@ export default function CargosNotificacionesPage() {
           {activeTab === 1 && (
             <div className="p-4 flex justify-center">
               <div className="grid grid-cols-[auto_auto_auto_auto] items-center gap-x-3 gap-y-3">
-                <span className="text-slate-600 whitespace-nowrap text-right">Fecha Primera Visita</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">Fecha Primera Visita</span>
                 <input
                   type="date"
                   value={fVisita1}
@@ -860,7 +860,7 @@ export default function CargosNotificacionesPage() {
                   readOnly={activeTab !== allowedTab}
                   className={`${inputCls} w-40 bg-gray-50`}
                 />
-                <span className="text-slate-600 whitespace-nowrap text-right">Hora Primera Visita</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">Hora Primera Visita</span>
                 <input
                   type="time"
                   value={hVisita1}
@@ -868,7 +868,7 @@ export default function CargosNotificacionesPage() {
                   readOnly={activeTab !== allowedTab}
                   className={`${inputCls} w-28 bg-gray-50`}
                 />
-                <span className="text-slate-600 whitespace-nowrap text-right">Fecha Próxima Visita</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">Fecha Próxima Visita</span>
                 <input
                   type="date"
                   value={fVisita2}
@@ -876,7 +876,7 @@ export default function CargosNotificacionesPage() {
                   readOnly={activeTab !== allowedTab}
                   className={`${inputCls} w-40 bg-gray-50`}
                 />
-                <span className="text-slate-600 whitespace-nowrap text-right">Hora Próxima Visita</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">Hora Próxima Visita</span>
                 <input
                   type="time"
                   value={hVisita2}
@@ -891,7 +891,7 @@ export default function CargosNotificacionesPage() {
           {activeTab === 2 && (
             <div className="p-4 flex justify-left">
               <div className="grid grid-cols-[auto_auto] items-center gap-x-3 gap-y-3">
-                <span className="text-slate-600 whitespace-nowrap text-right">Fecha Notificación</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">Fecha Notificación</span>
                 <div className="flex items-center gap-3">
                   <input
                     type="date"
@@ -900,7 +900,7 @@ export default function CargosNotificacionesPage() {
                     readOnly={activeTab !== allowedTab}
                     className={`${inputCls} w-40 bg-gray-50`}
                   />
-                  <span className="text-slate-600 whitespace-nowrap text-right">Hora Entrega</span>
+                  <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">Hora Entrega</span>
                   <input
                     type="time"
                     value={hCedulon}
@@ -910,7 +910,7 @@ export default function CargosNotificacionesPage() {
                   />
                 </div>
 
-                <span className="text-slate-600 whitespace-nowrap text-right">Dirección Fiscal</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">Dirección Fiscal</span>
                 <input
                   type="text"
                   value={dirCedulon}
@@ -919,7 +919,7 @@ export default function CargosNotificacionesPage() {
                   className={`${inputCls} w-96 bg-gray-50`}
                 />
 
-                <span className="text-slate-600 whitespace-nowrap text-right">Nro de Pisos</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">Nro de Pisos</span>
                 <input
                   type="text"
                   value={nPisos}
@@ -928,7 +928,7 @@ export default function CargosNotificacionesPage() {
                   className={`${inputCls} w-20 text-center bg-gray-50`}
                 />
 
-                <span className="text-slate-600 whitespace-nowrap text-right">Color de Fachada</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">Color de Fachada</span>
                 <input
                   type="text"
                   value={cFachada}
@@ -937,7 +937,7 @@ export default function CargosNotificacionesPage() {
                   className={`${inputCls} w-60 bg-gray-50`}
                 />
 
-                <span className="text-slate-600 whitespace-nowrap text-right">Nro Suministro</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">Nro Suministro</span>
                 <input
                   type="text"
                   value={nSuministro}
@@ -946,7 +946,7 @@ export default function CargosNotificacionesPage() {
                   className={`${inputCls} w-40 bg-gray-50`}
                 />
 
-                <span className="text-slate-600 whitespace-nowrap text-right">Observación</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">Observación</span>
                 <input
                   type="text"
                   value={obsCedulon}
@@ -968,7 +968,7 @@ export default function CargosNotificacionesPage() {
                   disabled={activeTab !== allowedTab}
                   className="h-4 w-4 accent-blue-600"
                 />
-                <span className="text-slate-600">Finalizar el proceso de notificación</span>
+                <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider">Finalizar el proceso de notificación</span>
               </label>
             </div>
           )}
@@ -978,7 +978,7 @@ export default function CargosNotificacionesPage() {
         <div>
           <button
             type="button"
-            className="inline-flex items-center gap-2 px-4 py-1.5 border border-gray-300 rounded bg-white text-gray-700 hover:bg-gray-50 shadow-sm"
+            className="inline-flex items-center gap-2 rounded-md bg-sat-cyan px-3.5 py-1.5 text-[11px] font-medium text-white transition hover:bg-cyan-600 focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
             onClick={handleSubirClick}
           >
             <FileUp size={14} />
@@ -987,15 +987,19 @@ export default function CargosNotificacionesPage() {
         </div>
       </div>
 
-      {/* Modal: Subir Cargo Notificación */}
-      {uploadOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white border border-gray-300 rounded shadow-xl p-5 w-[480px]">
-            <div className="flex items-center gap-2 mb-4">
-              <FileUp size={16} className="text-slate-600" />
-              <h2 className="text-sm font-bold text-slate-700">Subir Cargo Notificación</h2>
-            </div>
-            <div className="space-y-3">
+        {/* Modal: Subir Cargo Notificación */}
+        {uploadOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-fade-in">
+            <div className="relative w-full max-w-lg rounded-xl bg-white shadow-2xl border border-slate-200">
+              <div className="sticky top-0 z-10 flex items-center justify-between rounded-t-xl bg-gradient-to-r from-sat-navy via-[#1b2b4a] to-slate-800 px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 backdrop-blur-sm">
+                    <FileUp size={14} className="text-white" />
+                  </div>
+                  <span className="text-sm font-semibold text-white tracking-tight">Subir Cargo Notificación</span>
+                </div>
+              </div>
+              <div className="p-4 space-y-3">
               <input
                 type="file"
                 accept=".pdf,.jpg,.jpeg,.png"
@@ -1005,7 +1009,7 @@ export default function CargosNotificacionesPage() {
                   setUploadError(null);
                   e.target.value = "";
                 }}
-                className="text-sm text-slate-600"
+                className="text-[11px] text-slate-600"
               />
               {uploadFile && (
                 <div className="text-xs text-slate-500 font-mono">
@@ -1022,7 +1026,7 @@ export default function CargosNotificacionesPage() {
                 <button
                   type="button"
                   onClick={() => setUploadOpen(false)}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 border border-gray-400 rounded bg-white hover:bg-gray-50 text-gray-700 text-sm"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50"
                 >
                   <XCircle size={13} />
                   Cancelar
@@ -1031,7 +1035,7 @@ export default function CargosNotificacionesPage() {
                   type="button"
                   onClick={handleUploadSubmit}
                   disabled={!uploadFile || uploading}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 border border-gray-400 rounded bg-white hover:bg-gray-50 text-gray-700 text-sm disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-sat-cyan px-3.5 py-1.5 text-[11px] font-medium text-white transition hover:bg-cyan-600 disabled:opacity-50"
                 >
                   {uploading ? <Loader2 size={13} className="animate-spin" /> : <FileUp size={13} />}
                   Subir
@@ -1043,12 +1047,12 @@ export default function CargosNotificacionesPage() {
       )}
 
       {/* Footer: Acciones Finales */}
-      <div className="bg-gray-100 border-t border-gray-300 p-4 flex justify-center gap-8">
+      <div className="flex items-center justify-end gap-2 px-4 py-2 border-t border-slate-200 bg-white">
         <button
           type="button"
           onClick={handleGrabar}
           disabled={saving || detalle.nestado === "2" || detalle.nestado === "9"}
-          className="inline-flex items-center gap-1.5 w-32 py-1.5 border border-gray-400 rounded bg-white hover:bg-gray-50 text-gray-700 shadow-sm transition-colors justify-center disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-md bg-sat-cyan px-3.5 py-1.5 text-[11px] font-medium text-white transition hover:bg-cyan-600 focus:outline-none focus:ring-2 focus:ring-sat-cyan/40 disabled:opacity-50 disabled:hover:bg-transparent"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
           Grabar
@@ -1056,14 +1060,14 @@ export default function CargosNotificacionesPage() {
         <button
           type="button"
           onClick={handleCancelar}
-          className="inline-flex items-center gap-1.5 w-32 py-1.5 border border-gray-400 rounded bg-white hover:bg-gray-50 text-gray-700 shadow-sm transition-colors justify-center"
+          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-sat-cyan/20"
         >
           <XCircle size={14} />
           Cancelar
         </button>
         <button
           type="button"
-          className="inline-flex items-center gap-1.5 w-32 py-1.5 border border-gray-400 rounded bg-white hover:bg-gray-50 text-gray-700 shadow-sm transition-colors justify-center"
+          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-sat-cyan/20"
         >
           <LogOut size={14} />
           Salir
