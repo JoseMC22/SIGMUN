@@ -1,7 +1,10 @@
 import { Controller, Post, Get, Param, Query, Body, UseGuards, BadRequestException } from '@nestjs/common';
 import { ZodError } from 'zod';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { DeclaracionJuradaService } from './declaracion-jurada.service';
+import {
+  DeclaracionJuradaService,
+  GenerarDeudaEstado,
+} from './declaracion-jurada.service';
 import {
   SearchDeclaracionJuradaSchema,
   SearchDeclaracionJuradaDto,
@@ -25,6 +28,7 @@ import {
   EditarContribuyenteResult,
   EliminarContribuyenteResult,
   ObtenerRepresentantesResult,
+  ObtenerPropietariosResult,
   EditarRepresentanteResult,
   EliminarRepresentanteResult,
   EstadoCuentaFiltrosResult,
@@ -46,6 +50,7 @@ import {
   PredioPisoGridItem,
   PredioInstalGridItem,
   PredioDocGridItem,
+  PredioDataResult,
   ValorPisoResult,
 } from './dto/declaracion-jurada.types';
 import {
@@ -410,6 +415,22 @@ export class DeclaracionJuradaController {
     }
   }
 
+  // ── Obtener propietarios del predio (modal Propietarios) ──
+  @Get('propietarios')
+  async propietarios(
+    @Query('cod_pred') cod_pred: string,
+  ): Promise<{ success: true; data: ObtenerPropietariosResult } | { success: false; error: string }> {
+    try {
+      const data = await this.service.obtenerPropietarios(cod_pred ?? '');
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Error al obtener propietarios.',
+      };
+    }
+  }
+
   // ── Obtener representante por id (modal Editar Representante) ──
 
   @Get('representante-por-id')
@@ -718,7 +739,7 @@ export class DeclaracionJuradaController {
   async guardarGenerarDeuda(
     @Body() dto: GenerarDeudaGuardarDto,
   ): Promise<
-    | { success: true; data: { idMulta: string | null } }
+    | { success: true; data: { idMulta: string | null; estado: GenerarDeudaEstado } }
     | { success: false; error: string }
   > {
     let parsed: GenerarDeudaGuardarDto;
@@ -1579,6 +1600,31 @@ export class DeclaracionJuradaController {
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Error al cargar combos del predio.',
+      };
+    }
+  }
+
+  @Get('predio/data')
+  async getPredioData(
+    @Query('codigo') codigo: string,
+    @Query('anno') anno: string,
+    @Query('cod_pred') codPred: string,
+    @Query('anexo') anexo: string,
+    @Query('sub_anexo') subAnexo: string,
+  ): Promise<{ success: true; data: PredioDataResult } | { success: false; error: string }> {
+    try {
+      const data = await this.service.getPredioData(
+        codigo ?? '',
+        anno ?? '',
+        codPred ?? '',
+        anexo ?? '',
+        subAnexo ?? '',
+      );
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Error al cargar los datos del predio.',
       };
     }
   }

@@ -29,6 +29,8 @@ import {
   ObtenerRepresentantesResult,
   EditarRepresentanteResult,
   EliminarRepresentanteResult,
+  ObtenerPropietariosResult,
+  PropietarioGridItem,
   EstadoCuentaFiltrosResult,
   EstadoCuentaPredioOption,
   EstadoCuentaReciboRow,
@@ -50,6 +52,7 @@ import {
   GuardarPredioResult,
   PredioComboOption,
   PredioCombosResult,
+  PredioDataResult,
   VerBajaPredioItem,
   ReporteDescargoData,
   ValorPisoResult,
@@ -81,6 +84,12 @@ import type {
   DeterminacionArbitriosDto,
 } from './dto/determinacion.dto';
 import { toIsoDateParam } from '../../common/utils/date-utils';
+
+/**
+ * Resultado lógico de `Rentas.sp_generardeuda @busc=12`, derivado de los
+ * mensajes de estado que el SP emite (nunca devuelve el id del recibo).
+ */
+export type GenerarDeudaEstado = 'ok' | 'sin_cambios' | 'error';
 
 @Injectable()
 export class DeclaracionJuradaService {
@@ -728,6 +737,44 @@ export class DeclaracionJuradaService {
     return { datos, representantes };
   }
 
+  // ── Propietarios del predio (Rentas.sp_rentasmain @buscar=6, @cod_pred) ──
+  // Equivalente al legacy PHP gridpropietariosAction:
+  // Mapeo posicional: 0 codigo, 2 Porcen, 3 Nombre, 4 fec_venta
+  async obtenerPropietarios(codPred: string): Promise<ObtenerPropietariosResult> {
+    if (!codPred || !codPred.trim()) {
+      throw new Error('Código de predio no válido.');
+    }
+
+    const result = await this.db.executeProcedure<any>(this.SP_RENTASMAIN, {
+      buscar: 6,
+      cod_pred: codPred.trim(),
+    });
+
+    let rows: any[] = [];
+    if (result.recordset && result.recordset.length > 0) {
+      rows = result.recordset;
+    } else if (
+      result.recordsets &&
+      (result.recordsets as any[]).length > 0 &&
+      (result.recordsets as any[])[0].length > 0
+    ) {
+      rows = (result.recordsets as any[])[0];
+    }
+
+    const propietarios: PropietarioGridItem[] = rows.map((row: any) => {
+      const v = Object.values(row).map((x) => String(x ?? '').trim());
+      const get = (i: number) => v[i] ?? '';
+      return {
+        codigo: get(0),
+        Porcen: get(2),
+        Nombre: get(3),
+        fec_venta: get(4),
+      };
+    });
+
+    return { propietarios };
+  }
+
   // ── Eliminar contribuyente (sp_Mcontribuyente @busc=3) ──
 
   /**
@@ -1202,6 +1249,17 @@ export class DeclaracionJuradaService {
       benefic: num('descuento'),
       total: Number((impReaj + interes + costoEmision - totPagado).toFixed(2)),
       totPagado,
+      // Crudos sin transformar que la imputación de monto del ajuste de
+      // cuenta corriente necesita para armar el @dataxml legacy
+      // (sp_Compensarrecibosjson). Si el SP no trae la columna, str() ya
+      // da '' — inofensivo para el resto de la grilla.
+      estado: str('estado'),
+      fecVenc: str('fec_venc'),
+      fecPago: str('fec_pago'),
+      numIngr: str('num_ingr'),
+      fechIngr: str('fech_ing'),
+      factReaj: str('fact_reaj'),
+      factMora: str('fact_mora'),
     };
   }
 
@@ -1639,12 +1697,23 @@ export class DeclaracionJuradaService {
 
   async guardarGenerarDeuda(
     dto: GenerarDeudaGuardarDto,
-  ): Promise<{ idMulta: string | null }> {
+  ): Promise<{
+    idMulta: string | null;
+    estado: GenerarDeudaEstado;
+  }> {
     const str = (v: unknown): string => String(v ?? '').trim();
+    const esIdNumerico = (v: string): boolean => /^\d+$/.test(v);
 
-    // Normalize fecha_multa to dd/MM/yyyy so SQL Server (language=Spanish,
-    // datetime column) parses it unambiguously via CONVERT(datetime, ..., 103).
-    // Accepts both ISO (YYYY-MM-DD from <input type="date">) and dd/MM/yyyy.
+    // Normalize fecha_multa to the language-neutral YYYYMMDD. The SP inserts
+    // @fecha_multa straight into the `fec_venc` datetime column of
+    // caja.mrecibos, so the value is implicitly converted using the session
+    // language — and this connection runs with LANGUAGE = us_english (NOT
+    // Spanish, despite the login's default; verify with `SELECT @@LANGUAGE`
+    // through the app's driver, an ad-hoc sqlcmd/SSMS session will lie).
+    // Under us_english `dd/MM/yyyy` raises error 242 ("out-of-range").
+    // YYYYMMDD is the only format that parses under both us_english and
+    // Español. Accepts ISO (YYYY-MM-DD from <input type="date">) and
+    // dd/MM/yyyy.
     const fechaMultaNorm = this.normalizeFechaMulta(dto.fecha_multa);
 
     const result = await this.db.executeProcedure<Record<string, unknown>>(
@@ -1668,9 +1737,10 @@ export class DeclaracionJuradaService {
         desde: mssql.VarChar(4),
         codigo_infraccion: mssql.VarChar(10),
         monto_multa: mssql.Decimal(12, 2),
-        // VarChar(10) — fecha en formato dd/MM/yyyy. El SP hace
-        // CONVERT(datetime, @fecha_multa, 103). No usar mssql.Date porque
-        // el driver interpreta según timezone del servidor y rompe el insert.
+        // La fecha se envía como YYYYMMDD (ver normalizeFechaMulta): es el
+        // único formato que SQL Server interpreta igual bajo us_english y
+        // Español. No usar mssql.Date porque el driver interpreta según
+        // timezone del servidor y rompe el insert.
         fecha_multa: mssql.VarChar(10),
         operador: mssql.VarChar(50),
         estacion: mssql.VarChar(50),
@@ -1683,14 +1753,27 @@ export class DeclaracionJuradaService {
               // el error rápido a esperar 2 minutos.
     );
 
-    // El SP emite múltiples recordsets:
+    // El SP emite múltiples recordsets, cada fila de UNA sola columna sin
+    // nombre (la clave del objeto JS es `""`) cuyo valor es un mensaje de
+    // estado. Nunca devuelve el id del recibo:
     //   • 'Actualizado correctamente.. '  (vuelta exitosa del WHILE)
-    //   • 'NIMI'                         (cuando no insertó)
+    //   • 'NIMI'                         (cuando no insertó nada)
     //   • 'fallla'                       (cuando falló el INSERT)
-    // Buscamos el id real barriendo todos los recordsets. Un id válido es
-    // numérico (no es ninguno de los mensajes de estado).
+    //   • 'Falta Codigo Infraccion'      (falta el código de infracción)
+    // Barremos TODOS los recordsets buscando tanto el id real (numérico) como
+    // cada mensaje de estado, para derivar un `estado` fiable.
+    //
+    // Prioridad: error > ok > sin_cambios > error (default). En un rango
+    // multi-año (WHILE por año) un error parcial se reporta como 'error' a
+    // PROPÓSITO (fail-closed): preferimos que el usuario revise antes que
+    // afirmar un éxito que pudo ser incompleto. El rango por defecto de la UI
+    // es de un solo año, donde el estado es inequívoco.
     const allRecordSets = result.recordsets ?? [];
     let idMulta: string | null = null;
+    let sawError = false;
+    let sawSuccess = false;
+    let sawSinCambios = false;
+
     for (const rs of allRecordSets) {
       for (const row of rs ?? []) {
         const candidate =
@@ -1698,31 +1781,61 @@ export class DeclaracionJuradaService {
           str((row as any).id_multa) ||
           str((row as any).id) ||
           str(Object.values(row as object)[0]);
-        // Mensajes de estado del SP — los ignoramos
-        if (
-          candidate &&
-          candidate !== 'Actualizado correctamente.. ' &&
-          candidate !== 'Actualizado correctamente.' &&
-          candidate !== 'NIMI' &&
-          candidate !== 'fallla' &&
-          candidate !== 'Falta Codigo Infraccion'
-        ) {
-          idMulta = candidate;
-          break;
+        if (!candidate) continue;
+
+        if (candidate === 'fallla' || candidate === 'Falta Codigo Infraccion') {
+          sawError = true;
+          continue;
         }
+        if (candidate === 'NIMI') {
+          sawSinCambios = true;
+          continue;
+        }
+        // str() ya aplica trim(), así que el espacio final del mensaje de
+        // éxito no está presente aquí.
+        if (
+          candidate === 'Actualizado correctamente..' ||
+          candidate === 'Actualizado correctamente.'
+        ) {
+          sawSuccess = true;
+          continue;
+        }
+        // Candidato numérico → id real del recibo (primero gana).
+        if (esIdNumerico(candidate)) {
+          if (idMulta === null) idMulta = candidate;
+          continue;
+        }
+        // Cualquier otro valor no se reconoce y no altera el estado final.
       }
-      if (idMulta) break;
     }
 
-    return { idMulta };
+    let estado: GenerarDeudaEstado;
+    if (sawError) {
+      estado = 'error';
+    } else if (sawSuccess || idMulta !== null) {
+      estado = 'ok';
+    } else if (sawSinCambios) {
+      estado = 'sin_cambios';
+    } else {
+      // Fail-closed: sin evidencia reconocible no afirmamos éxito.
+      estado = 'error';
+    }
+
+    return { idMulta, estado };
   }
 
   /**
-   * Normaliza la fecha_multa a formato `dd/MM/yyyy` para que SQL Server
-   * (idioma Spanish, columna datetime) la parsee sin ambigüedad.
+   * Normaliza la fecha_multa a `YYYYMMDD`, el único formato que SQL Server
+   * interpreta igual bajo cualquier LANGUAGE configurado en la sesión.
    *
-   *   "2026-08-31"  -> "31/08/2026"
-   *   "31/08/2026"  -> "31/08/2026"
+   * La conexión de este backend corre con LANGUAGE = us_english, así que
+   * `dd/MM/yyyy` (lo que antes se enviaba) provoca el error 242
+   * "conversion of a varchar data type to a datetime data type resulted in
+   * an out-of-range value" al insertarse en la columna datetime `fec_venc`
+   * de caja.mrecibos. Ver `declaracion-jurada.service.spec.ts`.
+   *
+   *   "2026-08-31"  -> "20260831"
+   *   "31/08/2026"  -> "20260831"
    *   "" o null     -> ""  (deja que el SP valide el faltante)
    */
   private normalizeFechaMulta(raw: string | null | undefined): string {
@@ -1730,15 +1843,16 @@ export class DeclaracionJuradaService {
     const s = String(raw).trim();
     if (!s) return '';
 
-    // YYYY-MM-DD -> dd/MM/yyyy
+    // YYYY-MM-DD -> YYYYMMDD
     const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-    if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+    if (iso) return `${iso[1]}${iso[2]}${iso[3]}`;
 
-    // Already dd/MM/yyyy — validate shape to catch typos early.
-    if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+    // dd/MM/yyyy -> YYYYMMDD
+    const dmy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
+    if (dmy) return `${dmy[3]}${dmy[2]}${dmy[1]}`;
 
-    // Last resort: try Date.parse but DO NOT trust timezone. Return as-is
-    // and let the SP raise a clear conversion error if it's truly bad.
+    // Last resort: return as-is and let the SP raise a clear conversion
+    // error if it is truly bad.
     return s;
   }
 
@@ -3750,6 +3864,220 @@ export class DeclaracionJuradaService {
       cb_clasifica: map(clasifica.recordset),
       cb_unidad_medida: map(unidad.recordset),
       detalle_inst: map(detInst.recordset),
+    };
+  }
+
+  /**
+   * Obtener datos completos de un predio para edición (Mantenimiento de Predios).
+   * Legacy: Rentas.sp_VistaPred @msquery=1 (prediosAction).
+   *
+   * El SP devuelve columnas CON NOMBRE, pero incluye 4 columnas sin nombre
+   * ([No name 1..4]) que node-mssql colapsa en la misma clave '' del objeto
+   * de fila. Eso desplaza cualquier lectura posicional (Object.values) a
+   * partir de la primera columna anónima, así que el mapeo se hace por
+   * NOMBRE de columna. Las 4 anónimas (fec_compra/fec_venta duplicadas y
+   * fecha/nro de fiscalización) se resuelven por su equivalente nombrado o
+   * quedan vacías.
+   */
+  async getPredioData(
+    codigo: string,
+    anno: string,
+    codPred: string,
+    anexo: string,
+    subAnexo: string,
+  ): Promise<PredioDataResult> {
+    const result = await this.db.executeProcedure<Record<string, unknown>>(
+      '[Rentas].[sp_VistaPred]',
+      {
+        msquery: 1,
+        codigo: codigo ?? '',
+        anno: anno ?? '',
+        cod_pred: codPred ?? '',
+        anexo: anexo ?? '',
+        sub_anexo: subAnexo ?? '',
+      },
+    );
+
+    const row = result.recordset?.[0];
+    if (!row) {
+      throw new Error('Predio no encontrado.');
+    }
+
+    /** Texto de una columna, tolerante a null/undefined y con trim. */
+    const s = (key: string): string => {
+      const raw = row[key];
+      if (raw === null || raw === undefined) return '';
+      return String(raw).trim();
+    };
+
+    /**
+     * Bandera (bit de SQL Server). node-mssql entrega boolean, pero se
+     * aceptan también '1'/'0' y los textos de SSMS por robustez.
+     */
+    const b = (key: string): string => {
+      const raw = row[key];
+      if (typeof raw === 'boolean') return raw ? '1' : '0';
+      const t = String(raw ?? '').trim().toLowerCase();
+      if (t === '1' || t === 'true' || t === 'checked') return '1';
+      return '0';
+    };
+
+    /**
+     * Fecha en formato YYYY-MM-DD (lo que espera <input type="date">).
+     * El SP entrega Date (columna datetime) y el legado usaba 01/01/1900
+     * como centinela de "sin fecha": ambos casos se normalizan.
+     */
+    const d = (key: string): string => {
+      const raw = row[key];
+      if (raw === null || raw === undefined || raw === '') return '';
+      let y: number;
+      let m: number;
+      let day: number;
+      if (raw instanceof Date) {
+        y = raw.getFullYear();
+        m = raw.getMonth() + 1;
+        day = raw.getDate();
+      } else {
+        const t = String(raw).trim();
+        const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
+        const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+        if (dmy) {
+          day = Number(dmy[1]);
+          m = Number(dmy[2]);
+          y = Number(dmy[3]);
+        } else if (iso) {
+          y = Number(iso[1]);
+          m = Number(iso[2]);
+          day = Number(iso[3]);
+        } else {
+          const parsed = new Date(t);
+          if (Number.isNaN(parsed.getTime())) return '';
+          y = parsed.getFullYear();
+          m = parsed.getMonth() + 1;
+          day = parsed.getDate();
+        }
+      }
+      // Centinela del legado: 01/01/1900 = sin fecha.
+      if (y === 1900) return '';
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${y}-${pad(m)}-${pad(day)}`;
+    };
+
+    /**
+     * Fecha-hora en formato YYYY-MM-DD HH:mm:ss (auditoría). El SP entrega
+     * un Date; si ya viene como texto se devuelve tal cual.
+     */
+    const dt = (key: string): string => {
+      const raw = row[key];
+      if (raw === null || raw === undefined || raw === '') return '';
+      if (!(raw instanceof Date)) return String(raw).trim();
+      if (raw.getFullYear() === 1900) return '';
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return (
+        `${raw.getFullYear()}-${pad(raw.getMonth() + 1)}-${pad(raw.getDate())}` +
+        ` ${pad(raw.getHours())}:${pad(raw.getMinutes())}:${pad(raw.getSeconds())}`
+      );
+    };
+
+    return {
+      // Identificadores
+      codigo: s('codigo'),
+      anno: s('anno'),
+      codPred: s('cod_pred'),
+      anexo: s('anexo'),
+      subAnexo: s('sub_anexo'),
+      // Ubicación
+      cbtipopredio: s('tipo_pred') || '1',
+      txtCvia: s('id_via'),
+      txtVia: s('nombre_via'),
+      txtCp: s('nombre_cp'),
+      txtSector: s('nom_zona'),
+      txtArancel: s('arancel'),
+      txtDir: s('referenc'),
+      txtNro: s('num_call'),
+      txtDpto: s('num_depa'),
+      txtMza: s('num_manz'),
+      txtLte: s('num_lote'),
+      txtSubLte: s('sub_lote'),
+      txtFrontis: s('frontis'),
+      txtNro2: s('numero2'),
+      txtLetra: s('letra'),
+      txtLetra2: s('letra2'),
+      txtFondo: s('fondo'),
+      // Características
+      cmbUso: s('id_uso'),
+      cmbTipPredio: s('id_tipo'),
+      cmbEstadoConst: s('id_estado'),
+      cmbCondicion: s('id_condi'),
+      cmbCondicionpredio: s('cond_espe_predio_id'),
+      cmbInterior: s('tipo_interior_id'),
+      cmbSituacionPredio: s('situacion_predio_id'),
+      txtNroCond: s('num_condo'),
+      txtNroPiso: s('num_pisos'),
+      txtAreaTerreno: s('area_terreno'),
+      txtAreaComun: s('area_comun'),
+      txtPorcenPropiedad: s('porcen_propiedad'),
+      txtPorcenConstruccion: s('porcen_construccion'),
+      txtAreaUso: s('area_ocupada'),
+      txtFecAdqui: d('fec_compra'),
+      txtFecTrans: d('fec_venta'),
+      txtLuz: s('suministro_luz'),
+      txtAgua: s('suministro_agua'),
+      txtObs: s('observacion'),
+      txtObservacionPredio: s('observacionpredio'),
+      chAfectoPred: b('afec_pred'),
+      chbVendido: b('venta_pre'),
+      chbLicencia: b('lice_cons'),
+      chbConformidad: b('conf_obra'),
+      chbDeclaracionFab: b('decl_fabr'),
+      // Condición especial
+      txtDocEspecial: s('cond_espe_documento'),
+      txtNroDocEspecial: s('cond_espe_nrodocumento'),
+      txtFechDocEspecial: d('cond_espe_fecha'),
+      txtFechDocEspecialInicial: d('cond_espe_fecha_inicio'),
+      txtFechDocEspecialFinal: d('cond_espe_fecha_fin'),
+      // Situación / Fiscalización (las columnas de fiscalización del SP
+      // son anónimas: no se pueden leer por nombre, quedan vacías).
+      txtSituacionDocumento: s('situacion_documento'),
+      txtSituacionNroDoc: s('situacion_nrodocumento'),
+      txtSituacionFechDoc: d('situacion_fecha'),
+      txtFechaFisca: '',
+      txtNroFisca: '',
+      // Edificio / Ingreso / Agrupamiento
+      cmbTipoEdificio: s('tipo_edificio_id'),
+      txtNomEdificio: s('nombre_edificio'),
+      txtPiso: s('piso'),
+      txtNumeroInterno: s('numero_interno'),
+      txtLetraInterno: s('letra_interno'),
+      cmbTipoIngreso: s('tipo_ingreso_id'),
+      txtNomIngreso: s('nombre_ingreso'),
+      cmbTipoAgrupamiento: s('tipo_agrupamiento_id'),
+      txtNomAgrupamiento: s('nombre_agrupamiento'),
+      // Arbitrios
+      txtArbAfecto: b('afec_arbitrios'),
+      cbAfectMesDesde: s('arbitrios_desde'),
+      cbAfectMesHasta: s('arbitrios_hasta'),
+      txtArbObs: s('arb_observacion'),
+      txtUbiPar: s('ubi_par'),
+      // Los usos de arbitrios (limpieza/barrido/parque/serenazgo) y los
+      // montos vienen de Rentas.sp_UsoArbitrios y sp_VistaPred @msquery=4.
+      cb_limpieza: '',
+      cb_barrido: '',
+      cb_parque: '',
+      cb_serenazgo: '',
+      // Resumen del predio (bloque superior, solo lectura)
+      txtTerreno: s('val_total_terreno'),
+      txtConstruccion: s('val_total_constru'),
+      txtInstalaciones: s('val_total_instala'),
+      txtAutovaluo: s('val_autoavaluo'),
+      txtBarrido: '',
+      txtRecoleccion: '',
+      txtParques: '',
+      txtSerenazgo: '',
+      // Auditoría
+      usuario: s('operador'),
+      estacion: s('estacion'),
+      fechmod: dt('f_ultima_modifi'),
     };
   }
 

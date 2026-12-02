@@ -31,6 +31,7 @@ import BajaPredioModal from "./baja-predio-modal";
 import VerBajaPredioModal from "./ver-baja-predio-modal";
 import HistorialPredioModal from "./historial-predio-modal";
 import PrimeraInscripcionModal from "./primera-inscripcion-modal";
+import PropietariosModal from "./propietarios-modal";
 
 // ─── Types ────────────────────────────────────────────────
 
@@ -108,6 +109,10 @@ export default function DeclaracionJuradaDetalleModal({
     anexo: string;
     subAnexo: string;
   } | null>(null);
+
+  // ── Propietarios del predio (modal) ──
+  const [propietariosOpen, setPropietariosOpen] = useState(false);
+  const [propietariosCodPred, setPropietariosCodPred] = useState<string | null>(null);
 
   // ── Load periods on open ──
   useEffect(() => {
@@ -206,6 +211,12 @@ export default function DeclaracionJuradaDetalleModal({
   // ── Determinación ──
   const [detModalOpen, setDetModalOpen] = useState(false);
   const [predioModalOpen, setPredioModalOpen] = useState(false);
+  // Predio seleccionado para edición (Características)
+  const [editPredio, setEditPredio] = useState<{
+    codPred: string;
+    anexo: string;
+    subAnexo: string;
+  } | null>(null);
 
   // ── Editar HR: carga la Hoja de Resumen existente y abre el modal ──
   const editarHojaResumen = async () => {
@@ -532,28 +543,33 @@ export default function DeclaracionJuradaDetalleModal({
                               />
                             </td>
                             <td className="px-1 py-1">
-                              {/* TODO: conectar con las pantallas de la app nueva (Características / Propietarios / Reporte HR / Historial aún no implementadas) */}
                               <div className="flex items-center justify-start gap-[1px]">
                                 <button
                                   type="button"
                                   title="Características"
-                                  className="rounded p-[2px] text-slate-500 transition hover:bg-slate-200 hover:text-sat-navy"
+                                  onClick={() => {
+                                    if (!annoSeleccionado) return;
+                                    setEditPredio({
+                                      codPred: p.codPred,
+                                      anexo: p.anexo,
+                                      subAnexo: p.sub_anexo ?? "",
+                                    });
+                                    setPredioModalOpen(true);
+                                  }}
+                                  className="rounded p-[2px] text-slate-500 transition hover:bg-slate-200 hover:text-sat-navy cursor-pointer"
                                 >
                                   <Eye size={12} />
                                 </button>
                                 <button
                                   type="button"
                                   title="Propietarios"
+                                  onClick={() => {
+                                    setPropietariosCodPred(p.codPred);
+                                    setPropietariosOpen(true);
+                                  }}
                                   className="rounded p-[2px] text-slate-500 transition hover:bg-slate-200 hover:text-sat-navy"
                                 >
                                   <Users size={12} />
-                                </button>
-                                <button
-                                  type="button"
-                                  title="Reporte HR"
-                                  className="rounded p-[2px] text-slate-500 transition hover:bg-slate-200 hover:text-sat-navy"
-                                >
-                                  <FileText size={12} />
                                 </button>
                                 <button
                                   type="button"
@@ -741,15 +757,22 @@ export default function DeclaracionJuradaDetalleModal({
         annoSeleccionado={annoSeleccionado}
       />
 
-      {/* ── Modal Baja de Predio ── */}
+      {/* ── Modal Predio (1ra. Inscripción / Mantenimiento) ── */}
       <PrimeraInscripcionModal
         isOpen={predioModalOpen}
-        onClose={() => setPredioModalOpen(false)}
+        onClose={() => { setPredioModalOpen(false); setEditPredio(null); }}
         codigoContribuyente={contribuyente.codigo}
         razonSocial={contribuyente.nombre}
         annoSeleccionado={annoSeleccionado ?? ""}
-        tipoMov="N"
-        onSaved={() => { if (annoSeleccionado) loadDetalle(contribuyente.codigo, annoSeleccionado); setPredioModalOpen(false); }}
+        tipoMov={editPredio ? "E" : "N"}
+        codPred={editPredio?.codPred}
+        anexo={editPredio?.anexo}
+        subAnexo={editPredio?.subAnexo}
+        onSaved={() => {
+          if (annoSeleccionado) loadDetalle(contribuyente.codigo, annoSeleccionado);
+          setPredioModalOpen(false);
+          setEditPredio(null);
+        }}
       />
 
       {/* ── Modal Ver Baja Predio (btnCargabaja legacy) ── */}
@@ -789,6 +812,11 @@ export default function DeclaracionJuradaDetalleModal({
           if (annoSeleccionado) loadDetalle(contribuyente.codigo, annoSeleccionado);
           setCheckedPredioKeys(new Set());
         }}
+      />
+      <PropietariosModal
+        isOpen={propietariosOpen}
+        onClose={() => { setPropietariosOpen(false); setPropietariosCodPred(null); }}
+        codPred={propietariosCodPred ?? ""}
       />
     </div>
   );
