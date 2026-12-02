@@ -231,6 +231,21 @@ export interface ObtenerRepresentantesResult {
   representantes: RepresentanteGridItem[];
 }
 
+// ── SP Rentas.sp_rentasmain @buscar=6 (Modal Propietarios del predio — grid) ──
+// Mapeo posicional del legacy PHP gridpropietariosAction:
+// 0 codigo, 2 Porcen, 3 Nombre, 4 fec_venta
+
+export interface PropietarioGridItem {
+  codigo: string;
+  Porcen: string;
+  Nombre: string;
+  fec_venta: string;
+}
+
+export interface ObtenerPropietariosResult {
+  propietarios: PropietarioGridItem[];
+}
+
 // ── SP Rentas.sp_Mrepresentante @busc=6 (Editar representante — carga el form) ──
 // Mapeo posicional del legacy PHP:
 // 0 id, 1 codigo, 2 id_docu, 3 num_doc, 4 nombres, 5 paterno, 6 materno,
@@ -406,6 +421,16 @@ export interface EstadoCuentaReciboRow {
   benefic: number;
   total: number;
   totPagado: number;
+  /** Crudos del SP que la imputación de monto del ajuste de cuenta
+   *  corriente necesita para armar el @dataxml legacy
+   *  (sp_Compensarrecibosjson): sin transformación, str() del row. */
+  estado: string;
+  fecVenc: string;
+  fecPago: string;
+  numIngr: string;
+  fechIngr: string;
+  factReaj: string;
+  factMora: string;
 }
 
 // ── Generar Liquidación DJ ───────────────────────────────
@@ -664,6 +689,109 @@ export interface PredioCombosResult {
   /** Combo "detalle instalación" de la grilla de Instalaciones (sp_MInstalacion @busc=5). */
   detalle_inst: PredioComboOption[];
   /** Valor viene como "codigo|unid-medida" para autocompletar med., como el legado. */
+}
+
+/**
+ * Datos completos de un predio para edición (Mantenimiento de Predios).
+ * Mapea el resultado de Rentas.sp_VistaPred @msquery=1 (legacy prediosAction).
+ * Los índices coinciden con el array posicional del SP legacy.
+ */
+export interface PredioDataResult {
+  // Identificadores
+  codigo: string;
+  anno: string;
+  codPred: string;
+  anexo: string;
+  subAnexo: string;
+  // Ubicación
+  cbtipopredio: string;
+  txtCvia: string;
+  txtVia: string;
+  txtCp: string;
+  txtSector: string;
+  txtArancel: string;
+  txtDir: string;
+  txtNro: string;
+  txtDpto: string;
+  txtMza: string;
+  txtLte: string;
+  txtSubLte: string;
+  txtFrontis: string;
+  txtNro2: string;
+  txtLetra: string;
+  txtLetra2: string;
+  txtFondo: string;
+  // Características
+  cmbUso: string;
+  cmbTipPredio: string;
+  cmbEstadoConst: string;
+  cmbCondicion: string;
+  cmbCondicionpredio: string;
+  cmbInterior: string;
+  cmbSituacionPredio: string;
+  txtNroCond: string;
+  txtNroPiso: string;
+  txtAreaTerreno: string;
+  txtAreaComun: string;
+  txtPorcenPropiedad: string;
+  txtPorcenConstruccion: string;
+  txtAreaUso: string;
+  txtFecAdqui: string;
+  txtFecTrans: string;
+  txtLuz: string;
+  txtAgua: string;
+  txtObs: string;
+  txtObservacionPredio: string;
+  chAfectoPred: string;
+  chbVendido: string;
+  chbLicencia: string;
+  chbConformidad: string;
+  chbDeclaracionFab: string;
+  // Condición especial
+  txtDocEspecial: string;
+  txtNroDocEspecial: string;
+  txtFechDocEspecial: string;
+  txtFechDocEspecialInicial: string;
+  txtFechDocEspecialFinal: string;
+  // Situación / Fiscalización
+  txtSituacionDocumento: string;
+  txtSituacionNroDoc: string;
+  txtSituacionFechDoc: string;
+  txtFechaFisca: string;
+  txtNroFisca: string;
+  // Edificio / Ingreso / Agrupamiento
+  cmbTipoEdificio: string;
+  txtNomEdificio: string;
+  txtPiso: string;
+  txtNumeroInterno: string;
+  txtLetraInterno: string;
+  cmbTipoIngreso: string;
+  txtNomIngreso: string;
+  cmbTipoAgrupamiento: string;
+  txtNomAgrupamiento: string;
+  // Arbitrios
+  txtArbAfecto: string;
+  cbAfectMesDesde: string;
+  cbAfectMesHasta: string;
+  txtArbObs: string;
+  txtUbiPar: string;
+  cb_limpieza: string;
+  cb_barrido: string;
+  cb_parque: string;
+  cb_serenazgo: string;
+  // Resumen del predio (bloque superior, solo lectura)
+  txtTerreno: string;
+  txtConstruccion: string;
+  txtInstalaciones: string;
+  txtAutovaluo: string;
+  txtBarrido: string;
+  txtRecoleccion: string;
+  txtParques: string;
+  txtSerenazgo: string;
+  // Auditoría
+  usuario: string;
+  estacion: string;
+  fechmod: string;
 }
 
 // ── Baja de Predio (descargo) — [Rentas].[BajasPredio] ──
