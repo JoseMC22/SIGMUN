@@ -264,22 +264,39 @@ export default function IngresosCoactivoPage() {
     try {
       const all = await fetchAllRecords();
       const cols = deriveHeaders(all);
-      const body = all.map((r) => cols.map((c) => String(r[c] ?? "")));
+      const moneyCols = cols.filter((c) =>
+        MONETARY_KEYS.some((k) => c.toLowerCase().includes(k)),
+      );
+
+      const formatMoney = (v: unknown): string => {
+        const n = Number(String(v ?? "").replace(/[^0-9.\-]/g, ""));
+        if (!Number.isFinite(n)) return String(v ?? "");
+        return n.toLocaleString("es-PE", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+      };
+
+      const body = all.map((r) =>
+        cols.map((c) => (moneyCols.includes(c) ? formatMoney(r[c]) : String(r[c] ?? ""))),
+      );
+
       if (totalImporte !== null) {
         const totalRow = buildTotalRow(cols, totalImporte);
         body.push(
           cols.map((c) => {
             const v = totalRow[c];
-            if (typeof v === "number") {
-              return `S/ ${v.toLocaleString("es-PE", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}`;
-            }
+            if (typeof v === "number") return formatMoney(v);
             return String(v ?? "");
           }),
         );
       }
+
+      const columnStyles: Record<number, { halign: "right" }> = {};
+      cols.forEach((c, i) => {
+        if (moneyCols.includes(c)) columnStyles[i] = { halign: "right" };
+      });
+
       const { default: jsPDF } = await import("jspdf");
       const { default: autoTable } = await import("jspdf-autotable");
       const doc = new jsPDF({ orientation: "landscape", format: "a3" });
@@ -291,6 +308,7 @@ export default function IngresosCoactivoPage() {
         body,
         styles: { fontSize: 6 },
         headStyles: { fillColor: [30, 48, 80] },
+        columnStyles,
       });
       doc.save(`ingresos-coactivo-${desde}-${hasta}.pdf`);
     } catch {
