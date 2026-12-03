@@ -257,7 +257,7 @@ export default function IngresosCoactivoPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
             <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
               Fecha Desde
             </label>
@@ -265,11 +265,11 @@ export default function IngresosCoactivoPage() {
               type="date"
               value={desde}
               onChange={(e) => setDesde(e.target.value)}
-              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
+              className="w-full max-w-[150px] rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
             />
           </div>
 
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
             <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
               Fecha Hasta
             </label>
@@ -277,11 +277,11 @@ export default function IngresosCoactivoPage() {
               type="date"
               value={hasta}
               onChange={(e) => setHasta(e.target.value)}
-              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
+              className="w-full max-w-[150px] rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
             />
           </div>
 
-          <div className="md:col-span-6 flex items-center justify-end gap-2 pt-2 md:pt-0">
+          <div className="md:col-span-8 flex items-center justify-end gap-2 pt-2 md:pt-0">
             <button
               type="button"
               onClick={handleProcesar}
