@@ -133,6 +133,7 @@ export default function IngresosCoactivoPage() {
   // Resultado
   const [data, setData] = useState<IngresosCoactivoRow[]>([]);
   const [total, setTotal] = useState(0);
+  const [totalImporte, setTotalImporte] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(15);
   const [totalPages, setTotalPages] = useState(0);
@@ -155,18 +156,21 @@ export default function IngresosCoactivoPage() {
         if (res.success) {
           setData(res.data);
           setTotal(res.total);
+          setTotalImporte(res.totalImporte);
           setPage(res.page);
           setTotalPages(res.totalPages);
         } else {
           setError(res.error);
           setData([]);
           setTotal(0);
+          setTotalImporte(null);
           setTotalPages(0);
         }
       } catch {
         setError("Error al procesar el reporte.");
         setData([]);
         setTotal(0);
+        setTotalImporte(null);
         setTotalPages(0);
       } finally {
         setLoading(false);
@@ -343,11 +347,20 @@ export default function IngresosCoactivoPage() {
               Detalle de Ingresos Coactivos
             </h2>
           </div>
-          {data.length > 0 && (
+          <div className="flex items-center gap-4">
             <span className="text-[11px] font-medium text-slate-500">
               {total} {total === 1 ? "registro" : "registros"}
             </span>
-          )}
+            {totalImporte !== null && (
+              <span className="text-[11px] font-bold text-sat-navy">
+                Total: S/{" "}
+                {totalImporte.toLocaleString("es-PE", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="overflow-x-auto">

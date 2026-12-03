@@ -8,6 +8,7 @@ export type IngresosCoactivoRow = Record<string, unknown>;
 export interface IngresosCoactivoResponse {
   data: IngresosCoactivoRow[];
   total: number;
+  totalImporte: number | null;
   page: number;
   pageSize: number;
   totalPages: number;

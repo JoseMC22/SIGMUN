@@ -30,6 +30,7 @@ export interface SearchIngresosCoactivoParams {
 export interface IngresosCoactivoData {
   data: IngresosCoactivoRow[];
   total: number;
+  totalImporte: number | null;
   page: number;
   pageSize: number;
   totalPages: number;
@@ -63,6 +64,7 @@ export async function searchIngresosCoactivoAction(
       success: true,
       data: data.data ?? [],
       total: data.total ?? 0,
+      totalImporte: data.totalImporte ?? null,
       page: data.page ?? 1,
       pageSize: data.pageSize ?? 15,
       totalPages: data.totalPages ?? 0,
