@@ -340,17 +340,14 @@ export default function IngresosCoactivoPage() {
 
       {/* Grid de Resultados */}
       <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50/50">
+        <div className="grid grid-cols-3 items-center px-4 py-3 border-b border-slate-100 bg-slate-50/50">
           <div className="flex items-center gap-2">
             <Receipt size={15} className="text-slate-500" />
             <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider font-outfit">
               Detalle de Ingresos Coactivos
             </h2>
           </div>
-          <div className="flex items-center gap-4">
-            <span className="text-[11px] font-medium text-slate-500">
-              {total} {total === 1 ? "registro" : "registros"}
-            </span>
+          <div className="text-center">
             {totalImporte !== null && (
               <span className="text-[11px] font-bold text-sat-navy">
                 Total: S/{" "}
@@ -360,6 +357,11 @@ export default function IngresosCoactivoPage() {
                 })}
               </span>
             )}
+          </div>
+          <div className="text-right">
+            <span className="text-[11px] font-medium text-slate-500">
+              {total} {total === 1 ? "registro" : "registros"}
+            </span>
           </div>
         </div>
 
