@@ -36,9 +36,11 @@ const MONETARY_KEYS = [
   "valor",
   "multa",
   "costas",
-  "tributo",
   "emision",
 ];
+
+/** Claves que deben mostrarse siempre como texto, sin formato numérico. */
+const TEXT_KEYS = ["tributo", "descripcion", "nombre", "codigo"];
 
 /** Claves que representan contadores/enteros (formato miles). */
 const INTEGER_KEYS = [
@@ -70,6 +72,12 @@ function esNumericoComoString(v: unknown): v is string {
  */
 function formatCell(header: string, value: unknown): string {
   const h = header.toLowerCase();
+
+  // Columnas de texto puro: se devuelven tal cual, sin ningún formato numérico.
+  if (TEXT_KEYS.some((k) => h.includes(k))) {
+    return String(value ?? "");
+  }
+
   const isMonetary = MONETARY_KEYS.some((k) => h.includes(k));
   const isInteger = INTEGER_KEYS.some((k) => h.includes(k));
 
