@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
-import { SearchIngresosCoactivoDto } from './dto/search-ingresos-coactivo.dto';
+import { SearchIngresosCoactivoParsed } from './dto/search-ingresos-coactivo.dto';
 import {
   IngresosCoactivoResponse,
   IngresosCoactivoRow,
@@ -17,7 +17,7 @@ export class IngresosCoactivoService {
   constructor(private readonly db: DatabaseService) {}
 
   async search(
-    dto: SearchIngresosCoactivoDto,
+    dto: SearchIngresosCoactivoParsed,
   ): Promise<IngresosCoactivoResponse> {
     try {
       // El SP espera las fechas exactamente en DD/MM/YYYY, tal como las envía
@@ -35,9 +35,17 @@ export class IngresosCoactivoService {
         },
       );
 
-      const data = result.recordset ?? [];
+      const allRows = result.recordset ?? [];
+      const total = allRows.length;
 
-      return { data, total: data.length };
+      // Paginación en memoria (el SP no recibe filtros de página).
+      const page = dto.page;
+      const pageSize = dto.pageSize;
+      const start = (page - 1) * pageSize;
+      const data = allRows.slice(start, start + pageSize);
+      const totalPages = total > 0 ? Math.ceil(total / pageSize) : 0;
+
+      return { data, total, page, pageSize, totalPages };
     } catch (error) {
       this.logger.error('Error al consultar ingresos de coactivo', error);
       throw error;

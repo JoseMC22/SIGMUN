@@ -26,8 +26,14 @@ export const SearchIngresosCoactivoSchema = z.object({
     .min(1, 'La fecha final es requerida')
     .regex(FECHA_DMY, 'La fecha final debe tener el formato dd/MM/yyyy')
     .refine(esFechaReal, 'La fecha final no es una fecha válida'),
+  page: z.coerce.number().int().min(1).optional().default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).optional().default(15),
 });
 
-export type SearchIngresosCoactivoDto = z.infer<
+export type SearchIngresosCoactivoDto = z.input<
+  typeof SearchIngresosCoactivoSchema
+>;
+
+export type SearchIngresosCoactivoParsed = z.output<
   typeof SearchIngresosCoactivoSchema
 >;

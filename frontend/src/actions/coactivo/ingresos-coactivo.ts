@@ -23,11 +23,16 @@ export type IngresosCoactivoRow = Record<string, unknown>;
 export interface SearchIngresosCoactivoParams {
   desde: string;
   hasta: string;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface IngresosCoactivoData {
   data: IngresosCoactivoRow[];
   total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
 }
 
 export async function searchIngresosCoactivoAction(
@@ -58,6 +63,9 @@ export async function searchIngresosCoactivoAction(
       success: true,
       data: data.data ?? [],
       total: data.total ?? 0,
+      page: data.page ?? 1,
+      pageSize: data.pageSize ?? 15,
+      totalPages: data.totalPages ?? 0,
     };
   } catch (error: any) {
     return {

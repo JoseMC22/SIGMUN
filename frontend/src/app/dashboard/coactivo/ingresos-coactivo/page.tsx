@@ -8,6 +8,9 @@ import {
   Loader2,
   Receipt,
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  SearchX,
 } from "lucide-react";
 import {
   searchIngresosCoactivoAction,
@@ -20,6 +23,92 @@ function deriveHeaders(rows: IngresosCoactivoRow[]): string[] {
   return Object.keys(rows[0]);
 }
 
+/** Claves que representan montos monetarios (formato S/ con 2 decimales). */
+const MONETARY_KEYS = [
+  "monto",
+  "importe",
+  "deuda",
+  "insoluto",
+  "total",
+  "costo",
+  "interes",
+  "reajuste",
+  "valor",
+  "multa",
+  "costas",
+  "tributo",
+  "emision",
+];
+
+/** Claves que representan contadores/enteros (formato miles). */
+const INTEGER_KEYS = [
+  "cantidad",
+  "numero",
+  "nro",
+  "operaciones",
+  "sector",
+  "n_pisos",
+];
+
+function esNumerico(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+function esNumericoComoString(v: unknown): v is string {
+  return (
+    typeof v === "string" &&
+    v.trim() !== "" &&
+    !Number.isNaN(Number(v.replace(/,/g, "")))
+  );
+}
+
+/**
+ * Formatea una celda según la heurística del nombre de columna:
+ * - montos monetarios -> `S/ 1,234.56`
+ * - contadores enteros -> `1,234`
+ * - resto -> texto tal cual.
+ */
+function formatCell(header: string, value: unknown): string {
+  const h = header.toLowerCase();
+  const isMonetary = MONETARY_KEYS.some((k) => h.includes(k));
+  const isInteger = INTEGER_KEYS.some((k) => h.includes(k));
+
+  if (isMonetary) {
+    const n = esNumerico(value) ? value : Number(String(value ?? "").replace(/,/g, ""));
+    if (Number.isFinite(n)) {
+      return `S/ ${n.toLocaleString("es-PE", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`;
+    }
+    return String(value ?? "");
+  }
+
+  if (isInteger) {
+    const n = esNumerico(value) ? value : Number(String(value ?? "").replace(/,/g, ""));
+    if (Number.isFinite(n)) {
+      return n.toLocaleString("es-PE", { maximumFractionDigits: 0 });
+    }
+    return String(value ?? "");
+  }
+
+  // Valor numérico genérico (número o string numérico con decimales)
+  if (esNumerico(value)) {
+    if (Number.isInteger(value)) {
+      return value.toLocaleString("es-PE");
+    }
+    return value.toLocaleString("es-PE", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
+  if (esNumericoComoString(value)) {
+    return String(value ?? "");
+  }
+
+  return String(value ?? "");
+}
+
 export default function IngresosCoactivoPage() {
   // Filtros (texto dd/MM/yyyy, spec S1/S5)
   const [desde, setDesde] = useState<string>("");
@@ -28,36 +117,60 @@ export default function IngresosCoactivoPage() {
   // Resultado
   const [data, setData] = useState<IngresosCoactivoRow[]>([]);
   const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize] = useState(15);
+  const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const headers = deriveHeaders(data);
 
-  const handleProcesar = useCallback(async () => {
+  const runSearch = useCallback(
+    async (pageToLoad: number) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await searchIngresosCoactivoAction({
+          desde: desde.trim(),
+          hasta: hasta.trim(),
+          page: pageToLoad,
+          pageSize,
+        });
+        if (res.success) {
+          setData(res.data);
+          setTotal(res.total);
+          setPage(res.page);
+          setTotalPages(res.totalPages);
+        } else {
+          setError(res.error);
+          setData([]);
+          setTotal(0);
+          setTotalPages(0);
+        }
+      } catch {
+        setError("Error al procesar el reporte.");
+        setData([]);
+        setTotal(0);
+        setTotalPages(0);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [desde, hasta, pageSize],
+  );
+
+  const handleProcesar = useCallback(() => {
     if (!desde.trim() || !hasta.trim()) {
       setError("Debe completar ambas fechas (dd/MM/yyyy).");
       return;
     }
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await searchIngresosCoactivoAction({ desde: desde.trim(), hasta: hasta.trim() });
-      if (res.success) {
-        setData(res.data);
-        setTotal(res.total);
-      } else {
-        setError(res.error);
-        setData([]);
-        setTotal(0);
-      }
-    } catch {
-      setError("Error al procesar el reporte.");
-      setData([]);
-      setTotal(0);
-    } finally {
-      setLoading(false);
-    }
-  }, [desde, hasta]);
+    void runSearch(1);
+  }, [desde, hasta, runSearch]);
+
+  const handlePageChange = (newPage: number) => {
+    if (newPage < 1 || newPage > totalPages) return;
+    void runSearch(newPage);
+  };
 
   const handleExportExcel = useCallback(async () => {
     if (data.length === 0) return;
@@ -226,50 +339,102 @@ export default function IngresosCoactivoPage() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-100/75 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+          <table className="w-full border-collapse text-xs">
+            <thead className="bg-gradient-to-r from-sat-navy to-[#1e3050] text-white/90">
+              <tr>
+                <th className="px-3 py-2.5 text-center w-12 font-semibold">#</th>
                 {headers.map((h) => (
-                  <th key={h} className="px-4 py-2.5">
+                  <th key={h} className="px-3 py-2.5 text-left font-semibold">
                     {h}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
+            <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
                   <td
-                    colSpan={headers.length || 1}
-                    className="py-12 text-center text-slate-400"
+                    colSpan={headers.length + 1}
+                    className="py-16 text-center text-slate-400"
                   >
-                    <Loader2 size={18} className="animate-spin mx-auto mb-2" />
+                    <Loader2 size={20} className="animate-spin inline mr-2 text-sat-cyan" />
                     Procesando...
                   </td>
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={headers.length || 1}
-                    className="py-12 text-center text-slate-400"
+                    colSpan={headers.length + 1}
+                    className="py-16 text-center text-slate-400 italic"
                   >
+                    <SearchX size={28} className="inline mr-2 text-slate-300" />
                     Sin resultados. Complete las fechas y presione Procesar.
                   </td>
                 </tr>
               ) : (
                 data.map((row, i) => (
-                  <tr key={i} className="hover:bg-slate-50/50">
-                    {headers.map((h) => (
-                      <td key={h} className="px-4 py-2">
-                        {String(row[h] ?? "")}
-                      </td>
-                    ))}
+                  <tr
+                    key={i}
+                    className={`transition hover:bg-sky-50/50 ${
+                      i % 2 === 0 ? "bg-white" : "bg-slate-50/40"
+                    }`}
+                  >
+                    <td className="px-3 py-2 text-center text-slate-500 font-mono text-[11px]">
+                      {(page - 1) * pageSize + i + 1}
+                    </td>
+                    {headers.map((h) => {
+                      const isMonetary = MONETARY_KEYS.some((k) =>
+                        h.toLowerCase().includes(k),
+                      );
+                      return (
+                        <td
+                          key={h}
+                          className={`px-3 py-2 ${
+                            isMonetary
+                              ? "text-right font-mono font-semibold text-sat-navy"
+                              : "text-slate-600"
+                          }`}
+                        >
+                          {formatCell(h, row[h])}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))
               )}
             </tbody>
           </table>
         </div>
+
+        {/* Paginación */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between border-t border-slate-200 bg-white px-4 py-2.5 text-xs">
+            <span className="text-slate-500">
+              Página <strong className="text-slate-800">{page}</strong> de{" "}
+              <strong className="text-slate-800">{totalPages}</strong> ·{" "}
+              <strong className="text-slate-800">{total.toLocaleString()}</strong>{" "}
+              registros
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={page <= 1 || loading}
+                onClick={() => handlePageChange(page - 1)}
+                className="inline-flex items-center gap-1 rounded border border-slate-200 px-2.5 py-1 font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition"
+              >
+                <ChevronLeft size={13} /> Anterior
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages || loading}
+                onClick={() => handlePageChange(page + 1)}
+                className="inline-flex items-center gap-1 rounded border border-slate-200 px-2.5 py-1 font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition"
+              >
+                Siguiente <ChevronRight size={13} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ import { IngresosCoactivoService } from './ingresos-coactivo.service';
 import {
   SearchIngresosCoactivoSchema,
   SearchIngresosCoactivoDto,
+  SearchIngresosCoactivoParsed,
 } from './dto/search-ingresos-coactivo.dto';
 import { IngresosCoactivoResponse } from './dto/ingresos-coactivo.types';
 
@@ -25,7 +26,7 @@ export class IngresosCoactivoController {
   async search(
     @Body() dto: SearchIngresosCoactivoDto,
   ): Promise<{ success: true } & IngresosCoactivoResponse> {
-    let parsed: SearchIngresosCoactivoDto;
+    let parsed: SearchIngresosCoactivoParsed;
     try {
       parsed = SearchIngresosCoactivoSchema.parse(dto);
     } catch (error) {
