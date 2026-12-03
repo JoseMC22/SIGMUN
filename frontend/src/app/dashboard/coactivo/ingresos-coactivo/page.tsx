@@ -303,17 +303,17 @@ export default function IngresosCoactivoPage() {
 
         if (moneyCols.includes(c)) style.halign = "right";
 
-        // Columnas reducidas a la mitad de su ancho para ceder espacio a "concepto".
+        // Columnas reducidas para ceder espacio a "concepto".
         if (["anno", "anio", "año", "year"].some((k) => h.includes(k))) {
-          style.cellWidth = 16;
+          style.cellWidth = 13;
         } else if (h.includes("mes") || h.includes("periodo")) {
-          style.cellWidth = 16;
+          style.cellWidth = 13;
         } else if (h.includes("tributo")) {
-          style.cellWidth = 20;
+          style.cellWidth = 16;
         } else if (h.includes("total")) {
-          style.cellWidth = 24;
+          style.cellWidth = 19;
         } else if (["concepto", "descripcion", "detalle"].some((k) => h.includes(k))) {
-          style.cellWidth = 100;
+          style.cellWidth = 115;
           style.overflow = "linebreak";
         }
 
