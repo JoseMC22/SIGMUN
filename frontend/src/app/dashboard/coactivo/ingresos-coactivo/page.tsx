@@ -109,8 +109,16 @@ function formatCell(header: string, value: unknown): string {
   return String(value ?? "");
 }
 
+/** Convierte una fecha ISO (yyyy-mm-dd del input tipo calendario) a dd/MM/yyyy. */
+function toDMY(iso: string): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
+
 export default function IngresosCoactivoPage() {
-  // Filtros (texto dd/MM/yyyy, spec S1/S5)
+  // Filtros (input tipo calendario: estado en yyyy-mm-dd)
   const [desde, setDesde] = useState<string>("");
   const [hasta, setHasta] = useState<string>("");
 
@@ -131,8 +139,8 @@ export default function IngresosCoactivoPage() {
       setError(null);
       try {
         const res = await searchIngresosCoactivoAction({
-          desde: desde.trim(),
-          hasta: hasta.trim(),
+          desde: toDMY(desde),
+          hasta: toDMY(hasta),
           page: pageToLoad,
           pageSize,
         });
@@ -160,8 +168,8 @@ export default function IngresosCoactivoPage() {
   );
 
   const handleProcesar = useCallback(() => {
-    if (!desde.trim() || !hasta.trim()) {
-      setError("Debe completar ambas fechas (dd/MM/yyyy).");
+    if (!desde || !hasta) {
+      setError("Debe completar ambas fechas.");
       return;
     }
     void runSearch(1);
@@ -179,7 +187,7 @@ export default function IngresosCoactivoPage() {
       const ws = XLSX.utils.json_to_sheet(data);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Ingresos Coactivo");
-      XLSX.writeFile(wb, `ingresos-coactivo-${desde.replace(/\//g, "-")}-${hasta.replace(/\//g, "-")}.xlsx`);
+      XLSX.writeFile(wb, `ingresos-coactivo-${desde}-${hasta}.xlsx`);
     } catch {
       setError("Error al exportar a Excel.");
     }
@@ -194,7 +202,7 @@ export default function IngresosCoactivoPage() {
       const { default: autoTable } = await import("jspdf-autotable");
       const doc = new jsPDF({ orientation: "landscape", format: "a3" });
       doc.text("Ingresos por Coactivo", 14, 10);
-      doc.text(`Periodo: ${desde} - ${hasta}`, 14, 16);
+      doc.text(`Periodo: ${toDMY(desde)} - ${toDMY(hasta)}`, 14, 16);
       autoTable(doc, {
         startY: 22,
         head: [cols],
@@ -202,7 +210,7 @@ export default function IngresosCoactivoPage() {
         styles: { fontSize: 6 },
         headStyles: { fillColor: [30, 48, 80] },
       });
-      doc.save(`ingresos-coactivo-${desde.replace(/\//g, "-")}-${hasta.replace(/\//g, "-")}.pdf`);
+      doc.save(`ingresos-coactivo-${desde}-${hasta}.pdf`);
     } catch {
       setError("Error al exportar a PDF.");
     }
@@ -254,12 +262,10 @@ export default function IngresosCoactivoPage() {
               Fecha Desde
             </label>
             <input
-              type="text"
+              type="date"
               value={desde}
               onChange={(e) => setDesde(e.target.value)}
-              placeholder="dd/MM/yyyy"
-              maxLength={10}
-              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 placeholder-slate-400 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
+              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
             />
           </div>
 
@@ -268,12 +274,10 @@ export default function IngresosCoactivoPage() {
               Fecha Hasta
             </label>
             <input
-              type="text"
+              type="date"
               value={hasta}
               onChange={(e) => setHasta(e.target.value)}
-              placeholder="dd/MM/yyyy"
-              maxLength={10}
-              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 placeholder-slate-400 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
+              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
             />
           </div>
 
