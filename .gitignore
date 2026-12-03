@@ -128,8 +128,6 @@ coverage/
 !frontend/src/app/dashboard/mantenimiento-tablas/valores-unitarios/**/*.test.tsx
 
 # Auto-generated / workspace
-pnpm-lock.yaml
-frontend/pnpm-lock.yaml
 frontend/pnpm-workspace.yaml
 frontend/next-env.d.ts
 .gga
