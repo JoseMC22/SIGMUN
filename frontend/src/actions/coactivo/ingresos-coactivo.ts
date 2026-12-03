@@ -1,47 +1,68 @@
-import { type Action } from '@/lib/safe-action';
-import { type z } from 'zod';
-import { inferAsyncReturnType } from '@trpc/server';
+"use server";
 
-// ── DTOs ────────────────────────────────────────────────
+import { cookies } from "next/headers";
 
-const SearchIngresosCoactivoSchema = z.object({
-  desde: z.string(),
-  hasta: z.string(),
-});
+const AUTH_COOKIE_NAME = "SIGMUN_AUTH";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api";
 
-export type SearchIngresosCoactivoDto = z.infer<typeof SearchIngresosCoactivoSchema>;
-
-export type Response = {
-  success: true;
-  data: {
-    data: {
-      data: Record<string, unknown>[];
-      total: number;
-    };
+async function authFetch(path: string, options?: RequestInit) {
+  const cookieStore = await cookies();
+  const authCookie = cookieStore.get(AUTH_COOKIE_NAME);
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options?.headers as Record<string, string>),
   };
-  success: false;
-  error: string;
-};
-
-// ── Acciones ─────────────────────────────────────────────
-
-export const searchIngresosCoactivoAction = async (
-  dto: SearchIngresosCoactivoDto,
-): Promise<inferAsyncReturnType<typeof searchIngresosCoactivoAction>> => {
-  const res = await fetch(
-    '/api/coactivo/ingresos-coactivo/search',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(dto),
-    },
-  );
-
-  const data = await res.json();
-
-  if (!res.ok) {
-    return { success: false, error: data.error ?? 'Error desconocido' };
+  if (authCookie) {
+    headers["Cookie"] = `${AUTH_COOKIE_NAME}=${authCookie.value}`;
   }
+  return fetch(`${API_BASE}${path}`, { ...options, headers });
+}
 
-  return { success: true, data };
-};
+export type IngresosCoactivoRow = Record<string, unknown>;
+
+export interface SearchIngresosCoactivoParams {
+  desde: string;
+  hasta: string;
+}
+
+export interface IngresosCoactivoData {
+  data: IngresosCoactivoRow[];
+  total: number;
+}
+
+export async function searchIngresosCoactivoAction(
+  params: SearchIngresosCoactivoParams,
+): Promise<
+  | ({ success: true } & IngresosCoactivoData)
+  | { success: false; error: string }
+> {
+  try {
+    const res = await authFetch("/coactivo/ingresos-coactivo/search", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      return {
+        success: false,
+        error:
+          err.message ||
+          err.error ||
+          `Error ${res.status}: No se pudo consultar el reporte`,
+      };
+    }
+
+    const data = await res.json();
+    return {
+      success: true,
+      data: data.data ?? [],
+      total: data.total ?? 0,
+    };
+  } catch (error: any) {
+    return {
+      success: false,
+      error: error?.message || "Error al conectar con el servidor",
+    };
+  }
+}

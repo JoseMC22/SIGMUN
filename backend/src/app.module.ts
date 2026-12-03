@@ -23,6 +23,7 @@ import { ReporteDeudaUsoModule } from './administracion-tributaria/reporte-deuda
 import { ReporteInafectosModule } from './administracion-tributaria/reporte-inafectos/reporte-inafectos.module';
 import { ReporteIngresosCajeroModule } from './administracion-tributaria/reporte-ingresos-cajero/reporte-ingresos-cajero.module';
 import { ReporteIngresosGerenciaModule } from './administracion-tributaria/reporte-ingresos-gerencia/reporte-ingresos-gerencia.module';
+import { IngresosCoactivoModule } from './coactivo/ingresos-coactivo/ingresos-coactivo.module';
 import { ComparaLiquidacionModule } from './administracion-tributaria/compara-liquidacion/compara-liquidacion.module';
 import { ContribuyentesSinValoresModule } from './cobranza/contribuyentes-sin-valores/contribuyentes-sin-valores.module';
 import { ReporteConstanciaNoAdeudoModule } from './cobranza/reporte-constancia-no-adeudo/reporte-constancia-no-adeudo.module';
@@ -103,6 +104,8 @@ import { StorageModule } from './storage/storage.module';
     ReporteIngresosCajeroModule,
     // Módulo de administración tributaria - reporte de ingresos por gerencia
     ReporteIngresosGerenciaModule,
+    // Módulo de administración tributaria - reporte de ingresos por coactivo
+    IngresosCoactivoModule,
     // Módulo de administración tributaria - comparativo de liquidaciones
     ComparaLiquidacionModule,
     // Módulo de cobranza - contribuyentes sin valores tributarios
