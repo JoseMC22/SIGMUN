@@ -125,10 +125,41 @@ function toDMY(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
+/** Fecha actual en formato ISO local (yyyy-mm-dd). */
+function todayISO(): string {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+/**
+ * Construye la fila de total para las exportaciones:
+ * - "TOTAL" en la primera columna no monetaria
+ * - el importe total en la columna monetaria (si existe)
+ * - el resto vacío.
+ */
+function buildTotalRow(
+  headers: string[],
+  totalImporte: number | null,
+): Record<string, string | number> {
+  const row: Record<string, string | number> = {};
+  headers.forEach((h) => {
+    row[h] = "";
+  });
+  const moneyKey = headers.find((h) =>
+    MONETARY_KEYS.some((k) => h.toLowerCase().includes(k)),
+  );
+  const labelKey = headers.find((h) => h !== moneyKey) ?? headers[0];
+  if (labelKey) row[labelKey] = "TOTAL";
+  if (moneyKey && totalImporte !== null) row[moneyKey] = totalImporte;
+  return row;
+}
+
 export default function IngresosCoactivoPage() {
   // Filtros (input tipo calendario: estado en yyyy-mm-dd)
-  const [desde, setDesde] = useState<string>("");
-  const [hasta, setHasta] = useState<string>("");
+  const [desde, setDesde] = useState<string>(todayISO());
+  const [hasta, setHasta] = useState<string>(todayISO());
 
   // Resultado
   const [data, setData] = useState<IngresosCoactivoRow[]>([]);
@@ -213,8 +244,10 @@ export default function IngresosCoactivoPage() {
     setExporting("excel");
     try {
       const all = await fetchAllRecords();
+      const cols = deriveHeaders(all);
+      const rowsWithTotal = [...all, buildTotalRow(cols, totalImporte)];
       const XLSX = await import("xlsx");
-      const ws = XLSX.utils.json_to_sheet(all);
+      const ws = XLSX.utils.json_to_sheet(rowsWithTotal, { header: cols });
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Ingresos Coactivo");
       XLSX.writeFile(wb, `ingresos-coactivo-${desde}-${hasta}.xlsx`);
@@ -223,7 +256,7 @@ export default function IngresosCoactivoPage() {
     } finally {
       setExporting(null);
     }
-  }, [data.length, exporting, fetchAllRecords, desde, hasta]);
+  }, [data.length, exporting, fetchAllRecords, desde, hasta, totalImporte]);
 
   const handleExportPdf = useCallback(async () => {
     if (data.length === 0 || exporting) return;
@@ -232,6 +265,21 @@ export default function IngresosCoactivoPage() {
       const all = await fetchAllRecords();
       const cols = deriveHeaders(all);
       const body = all.map((r) => cols.map((c) => String(r[c] ?? "")));
+      if (totalImporte !== null) {
+        const totalRow = buildTotalRow(cols, totalImporte);
+        body.push(
+          cols.map((c) => {
+            const v = totalRow[c];
+            if (typeof v === "number") {
+              return `S/ ${v.toLocaleString("es-PE", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}`;
+            }
+            return String(v ?? "");
+          }),
+        );
+      }
       const { default: jsPDF } = await import("jspdf");
       const { default: autoTable } = await import("jspdf-autotable");
       const doc = new jsPDF({ orientation: "landscape", format: "a3" });
@@ -250,7 +298,7 @@ export default function IngresosCoactivoPage() {
     } finally {
       setExporting(null);
     }
-  }, [data.length, exporting, fetchAllRecords, desde, hasta]);
+  }, [data.length, exporting, fetchAllRecords, desde, hasta, totalImporte]);
 
   return (
     <div className="space-y-4">
