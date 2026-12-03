@@ -292,21 +292,30 @@ export default function IngresosCoactivoPage() {
         );
       }
 
-      const columnStyles: Record<number, { halign: "right" }> = {};
+      const columnStyles: Record<
+        number,
+        { halign?: "right"; cellWidth?: number; overflow?: "linebreak" }
+      > = {};
       cols.forEach((c, i) => {
-        if (moneyCols.includes(c)) columnStyles[i] = { halign: "right" };
+        const h = c.toLowerCase();
+        if (moneyCols.includes(c)) {
+          columnStyles[i] = { halign: "right" };
+        }
+        if (["concepto", "descripcion", "detalle"].some((k) => h.includes(k))) {
+          columnStyles[i] = { ...columnStyles[i], cellWidth: 60, overflow: "linebreak" };
+        }
       });
 
       const { default: jsPDF } = await import("jspdf");
       const { default: autoTable } = await import("jspdf-autotable");
-      const doc = new jsPDF({ orientation: "landscape", format: "a3" });
+      const doc = new jsPDF({ orientation: "portrait", format: "a4" });
       doc.text("Ingresos por Coactivo", 14, 10);
       doc.text(`Periodo: ${toDMY(desde)} - ${toDMY(hasta)}`, 14, 16);
       autoTable(doc, {
         startY: 22,
         head: [cols],
         body,
-        styles: { fontSize: 6 },
+        styles: { fontSize: 6, overflow: "linebreak" },
         headStyles: { fillColor: [30, 48, 80] },
         columnStyles,
       });
