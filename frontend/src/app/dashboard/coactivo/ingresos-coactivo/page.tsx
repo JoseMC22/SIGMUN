@@ -298,12 +298,26 @@ export default function IngresosCoactivoPage() {
       > = {};
       cols.forEach((c, i) => {
         const h = c.toLowerCase();
-        if (moneyCols.includes(c)) {
-          columnStyles[i] = { halign: "right" };
+        const style: { halign?: "right"; cellWidth?: number; overflow?: "linebreak" } =
+          {};
+
+        if (moneyCols.includes(c)) style.halign = "right";
+
+        // Columnas reducidas a la mitad de su ancho para ceder espacio a "concepto".
+        if (["anno", "anio", "año", "year"].some((k) => h.includes(k))) {
+          style.cellWidth = 16;
+        } else if (h.includes("mes") || h.includes("periodo")) {
+          style.cellWidth = 16;
+        } else if (h.includes("tributo")) {
+          style.cellWidth = 20;
+        } else if (h.includes("total")) {
+          style.cellWidth = 24;
+        } else if (["concepto", "descripcion", "detalle"].some((k) => h.includes(k))) {
+          style.cellWidth = 100;
+          style.overflow = "linebreak";
         }
-        if (["concepto", "descripcion", "detalle"].some((k) => h.includes(k))) {
-          columnStyles[i] = { ...columnStyles[i], cellWidth: 60, overflow: "linebreak" };
-        }
+
+        columnStyles[i] = style;
       });
 
       const { default: jsPDF } = await import("jspdf");
