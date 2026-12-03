@@ -138,6 +138,7 @@ export default function IngresosCoactivoPage() {
   const [pageSize] = useState(15);
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState<null | "excel" | "pdf">(null);
   const [error, setError] = useState<string | null>(null);
 
   const headers = deriveHeaders(data);
@@ -192,24 +193,45 @@ export default function IngresosCoactivoPage() {
     void runSearch(newPage);
   };
 
+  /** Trae TODOS los registros del reporte (sin paginar) para exportar. */
+  const fetchAllRecords = useCallback(async (): Promise<IngresosCoactivoRow[]> => {
+    if (total > 0 && data.length < total) {
+      const res = await searchIngresosCoactivoAction({
+        desde: toDMY(desde),
+        hasta: toDMY(hasta),
+        page: 1,
+        pageSize: Math.max(total, 1),
+      });
+      if (res.success) return res.data;
+      throw new Error(res.error || "No se pudo obtener el reporte completo");
+    }
+    return data;
+  }, [total, data, desde, hasta]);
+
   const handleExportExcel = useCallback(async () => {
-    if (data.length === 0) return;
+    if (data.length === 0 || exporting) return;
+    setExporting("excel");
     try {
+      const all = await fetchAllRecords();
       const XLSX = await import("xlsx");
-      const ws = XLSX.utils.json_to_sheet(data);
+      const ws = XLSX.utils.json_to_sheet(all);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Ingresos Coactivo");
       XLSX.writeFile(wb, `ingresos-coactivo-${desde}-${hasta}.xlsx`);
     } catch {
       setError("Error al exportar a Excel.");
+    } finally {
+      setExporting(null);
     }
-  }, [data, desde, hasta]);
+  }, [data.length, exporting, fetchAllRecords, desde, hasta]);
 
   const handleExportPdf = useCallback(async () => {
-    if (data.length === 0) return;
+    if (data.length === 0 || exporting) return;
+    setExporting("pdf");
     try {
-      const cols = deriveHeaders(data);
-      const body = data.map((r) => cols.map((c) => String(r[c] ?? "")));
+      const all = await fetchAllRecords();
+      const cols = deriveHeaders(all);
+      const body = all.map((r) => cols.map((c) => String(r[c] ?? "")));
       const { default: jsPDF } = await import("jspdf");
       const { default: autoTable } = await import("jspdf-autotable");
       const doc = new jsPDF({ orientation: "landscape", format: "a3" });
@@ -225,8 +247,10 @@ export default function IngresosCoactivoPage() {
       doc.save(`ingresos-coactivo-${desde}-${hasta}.pdf`);
     } catch {
       setError("Error al exportar a PDF.");
+    } finally {
+      setExporting(null);
     }
-  }, [data, desde, hasta]);
+  }, [data.length, exporting, fetchAllRecords, desde, hasta]);
 
   return (
     <div className="space-y-4">
@@ -311,21 +335,29 @@ export default function IngresosCoactivoPage() {
             <button
               type="button"
               onClick={handleExportPdf}
-              disabled={loading || data.length === 0}
+              disabled={loading || data.length === 0 || exporting !== null}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              <Printer size={14} className="text-blue-600" />
-              Exportar PDF
+              {exporting === "pdf" ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Printer size={14} className="text-blue-600" />
+              )}
+              {exporting === "pdf" ? "Procesando..." : "Exportar PDF"}
             </button>
 
             <button
               type="button"
               onClick={handleExportExcel}
-              disabled={loading || data.length === 0}
+              disabled={loading || data.length === 0 || exporting !== null}
               className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-100 focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              <FileSpreadsheet size={14} className="text-emerald-600" />
-              Exportar Excel
+              {exporting === "excel" ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <FileSpreadsheet size={14} className="text-emerald-600" />
+              )}
+              {exporting === "excel" ? "Procesando..." : "Exportar Excel"}
             </button>
           </div>
         </div>
