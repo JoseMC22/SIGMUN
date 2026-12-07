@@ -4,6 +4,7 @@ import {
   InternalServerErrorException,
   Logger,
   Inject,
+  forwardRef,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
@@ -13,6 +14,7 @@ import * as os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { DatabaseService } from '../database/database.service';
+import { MenuService } from '../menu/menu.service';
 import {
   LoginDto,
   LoginSuccessResponse,
@@ -45,6 +47,9 @@ export class AuthService {
     private readonly db: DatabaseService,
     private readonly jwtService: JwtService,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
+    // forwardRef: MenuModule y AuthModule tienen dependencia circular.
+    @Inject(forwardRef(() => MenuService))
+    private readonly menuService: MenuService,
   ) {}
 
   /** IPs que representan acceso local (cliente y servidor en la misma máquina) */
@@ -231,6 +236,8 @@ export class AuthService {
   async logout(userId: string, username: string): Promise<void> {
     try {
       await this.cacheManager.del(`session:${userId}`);
+      // Limpiar caché de menús del usuario (username = vlogin)
+      await this.menuService.clearUserMenuCache(username);
       await this.db.executeProcedure('[Acceso].[sp_LogOut]', {
         buscar: 1,
         parametro: username,
