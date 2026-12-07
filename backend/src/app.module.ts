@@ -47,6 +47,7 @@ import { MantenimientoIngresosModule } from './tesoreria/mantenimiento-ingresos/
 import { CuadreCajaModule } from './tesoreria/cuadre-caja/cuadre-caja.module';
 import { ReportePagosModule } from './tesoreria/reporte-pagos/reporte-pagos.module';
 import { StorageModule } from './storage/storage.module';
+import { MemoryResetService } from './utils/memory-reset.service';
 
 @Module({
   imports: [
@@ -164,6 +165,6 @@ import { StorageModule } from './storage/storage.module';
     StorageModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, MemoryResetService],
 })
 export class AppModule {}

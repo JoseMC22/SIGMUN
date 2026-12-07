@@ -80,6 +80,11 @@ coverage/
 # estos tests son la unica red si alguien toca el mapeo posicional.
 !backend/src/cobranza/ajuste-cuenta-corriente/**/*.spec.ts
 
+# Excepcion: el spec de MemoryResetService SI se versiona. Garantiza que el
+# arranque del backend vacie el cache global (Redis o memoria) antes de servir
+# datos, y que un cache estatico que falle no aborte la limpieza del resto.
+!backend/src/utils/memory-reset.service.spec.ts
+
 # Excepcion: los tests frontend de anular-valor (fase 2: anulacion con motivo)
 # SI se versionan: cubren el contrato de anularValorAction (POST /anular) y la
 # validacion del motivo (min 20 / max 250), la red si alguien toca ese flujo.
