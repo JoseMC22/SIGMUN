@@ -331,7 +331,7 @@ export default function AccesoEditModal({
                   <option value="">Todos</option>
                   {modulosLoading ? (
                     <option value="" disabled>
-                      Cargando...
+                      <Loader2 size={16} className="animate-spin text-slate-400" />
                     </option>
                   ) : (
                     modulos.map((m) => (
