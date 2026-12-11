@@ -40,8 +40,15 @@ describe('MenuService', () => {
           return Promise.resolve({
             recordset: [
               {
-                id_acceso: '10',
-                nombre: 'Submenú',
+                id_acceso: '01.01.00',
+                nombre: 'Maestros',
+                doform2: '',
+                icono: '',
+                formulario: '',
+              },
+              {
+                id_acceso: '01.01.01',
+                nombre: 'Maestro De Contribuyentes',
                 doform2: 'submenu-page',
                 icono: 'icon',
                 formulario: 'form',
@@ -107,6 +114,62 @@ describe('MenuService', () => {
       await service.getModules('bob');
 
       expect(db.executeProcedure).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('getSubmenus', () => {
+    const rows = [
+      { id_acceso: '01.01.00', nombre: 'Maestros', doform2: '' },
+      { id_acceso: '01.01.01', nombre: 'Maestro De Contribuyentes', doform2: 'p1' },
+      { id_acceso: '01.01.02', nombre: 'Consulta De Predios', doform2: 'p2' },
+      { id_acceso: '01.02.00', nombre: 'Procesos', doform2: '' },
+      { id_acceso: '01.02.01', nombre: 'Declaracion Jurada', doform2: 'p3' },
+    ];
+
+    it('builds the second level with its third-level screens', async () => {
+      db.executeProcedure.mockResolvedValue({ recordset: rows });
+
+      const groups = await service.getSubmenus('01.00.00', 'alice');
+
+      expect(groups.map((g) => g.id)).toEqual(['01.01.00', '01.02.00']);
+      expect(groups[0].title).toBe('Maestros');
+      expect(groups[0].children.map((c) => c.id)).toEqual([
+        '01.01.01',
+        '01.01.02',
+      ]);
+      expect(groups[1].children.map((c) => c.id)).toEqual(['01.02.01']);
+      expect(groups[0].children[0].path).toBe('p1');
+    });
+
+    it('keeps a second-level row that has no children', async () => {
+      db.executeProcedure.mockResolvedValue({
+        recordset: [
+          { id_acceso: '01.03.00', nombre: 'Reportes', doform2: '' },
+        ],
+      });
+
+      const groups = await service.getSubmenus('01.00.00', 'alice');
+
+      expect(groups).toHaveLength(1);
+      expect(groups[0]).toMatchObject({
+        id: '01.03.00',
+        title: 'Reportes',
+        children: [],
+      });
+    });
+
+    it('synthesizes the group when the SP returns only its screens', async () => {
+      db.executeProcedure.mockResolvedValue({
+        recordset: [
+          { id_acceso: '01.04.01', nombre: 'Pantalla suelta', doform2: 'p4' },
+        ],
+      });
+
+      const groups = await service.getSubmenus('01.00.00', 'alice');
+
+      expect(groups).toHaveLength(1);
+      expect(groups[0].id).toBe('01.04.00');
+      expect(groups[0].children).toHaveLength(1);
     });
   });
 

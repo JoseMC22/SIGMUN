@@ -26,6 +26,7 @@ import { useAccess } from "@/lib/access-context";
 import {
   fetchModulesAction,
   fetchSubmenusAction,
+  type MenuGroupData,
   type MenuModuleData,
   type MenuSubmenuData,
 } from "@/actions/menu";
@@ -61,7 +62,8 @@ export function Sidebar() {
   const [modules, setModules] = useState<MenuModuleData[]>([]);
   const [openModules, setOpenModules] = useState<string[]>([]);
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const [submenusCache, setSubmenusCache] = useState<Record<string, MenuSubmenuData[]>>({});
+  const [submenusCache, setSubmenusCache] = useState<Record<string, MenuGroupData[]>>({});
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
   const [loadingModules, setLoadingModules] = useState(true);
   const [loadingSubmenus, setLoadingSubmenus] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
@@ -148,13 +150,138 @@ export function Sidebar() {
     [openModules, submenusCache],
   );
 
+  const toggleGroup = useCallback((group: MenuGroupData) => {
+    const key = menuItemKey(group);
+    setOpenGroups((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+  }, []);
+
+  const renderLeaf = (leaf: MenuSubmenuData, nested: boolean) => {
+    const isActive =
+      leaf.path !== "" && pathname === `/dashboard/${leaf.path}`;
+    const base = cn(
+      "block px-2 py-1.5 text-xs rounded-lg transition-colors relative",
+      nested && "pl-3",
+    );
+
+    // Sin doform2 todavía no hay ruta en Next: se muestra, pero no navega.
+    if (!leaf.path) {
+      return (
+        <span
+          key={menuItemKey(leaf)}
+          className={cn(base, "text-slate-500 cursor-default")}
+          title="Sin pantalla asociada"
+        >
+          {leaf.title}
+        </span>
+      );
+    }
+
+    return (
+      <Link
+        key={menuItemKey(leaf)}
+        href={`/dashboard/${leaf.path}`}
+        onClick={() => loadPermissions(leaf.id)}
+        className={cn(
+          base,
+          isActive
+            ? "text-white font-semibold bg-white/5"
+            : "text-slate-400 hover:text-white hover:bg-white/5",
+        )}
+      >
+        {isActive && (
+          <div className="absolute -left-2 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-sat-cyan shadow-[0_0_8px_#00A9E0]" />
+        )}
+        {leaf.title}
+      </Link>
+    );
+  };
+
+  // Nivel 2 (XX.YY.00) con sus pantallas del nivel 3 (XX.YY.ZZ).
+  const renderGroup = (group: MenuGroupData) => {
+    const key = menuItemKey(group);
+    const hasChildren = group.children.length > 0;
+    const hasOwnPage = group.path !== "";
+    const isGroupActive =
+      (hasOwnPage && pathname === `/dashboard/${group.path}`) ||
+      group.children.some((c) => pathname === `/dashboard/${c.path}`);
+    const isExpanded = openGroups.includes(key) || isGroupActive;
+    const headerClass = cn(
+      "flex-1 text-left px-2 py-1.5 rounded-lg text-xs transition-colors",
+      isGroupActive
+        ? "text-sat-cyan"
+        : "text-slate-300 hover:bg-white/5 hover:text-white",
+    );
+
+    if (!hasChildren) {
+      if (!hasOwnPage) {
+        return (
+          <span key={key} className="block px-2 py-1.5 text-xs text-slate-500">
+            {group.title}
+          </span>
+        );
+      }
+      return renderLeaf(group, false);
+    }
+
+    return (
+      <div key={key} className="space-y-0.5">
+        <div className="flex items-center gap-1">
+          {/* Un nivel 2 puede ser grupo y pantalla a la vez (16 casos en la base). */}
+          {hasOwnPage ? (
+            <Link
+              href={`/dashboard/${group.path}`}
+              onClick={() => loadPermissions(group.id)}
+              className={headerClass}
+            >
+              {group.title}
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => toggleGroup(group)}
+              className={headerClass}
+            >
+              {group.title}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => toggleGroup(group)}
+            aria-expanded={isExpanded}
+            aria-label={`${isExpanded ? "Contraer" : "Expandir"} ${group.title}`}
+            className="rounded p-1 text-slate-400 transition hover:bg-white/5 hover:text-white"
+          >
+            {isExpanded ? (
+              <ChevronDown className="w-3 h-3 opacity-60" />
+            ) : (
+              <ChevronRight className="w-3 h-3 opacity-60" />
+            )}
+          </button>
+        </div>
+
+        {isExpanded && (
+          <div className="ml-2 space-y-0.5 border-l border-white/10 pl-1">
+            {group.children.map((child) => renderLeaf(child, true))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderModule = (module: MenuModuleData) => {
     const key = menuItemKey(module);
     const Icon = getModuleIcon(module.title);
     const isOpen = openModules.includes(key);
-    const submenus = submenusCache[key] ?? [];
+    const groups = submenusCache[key] ?? [];
     const isLoading = loadingSubmenus[key];
-    const isActive = submenus.some((s) => pathname === `/dashboard/${s.path}`);
+    const isActive = groups.some(
+      (group) =>
+        (group.path !== "" && pathname === `/dashboard/${group.path}`) ||
+        group.children.some((c) => pathname === `/dashboard/${c.path}`),
+    );
 
     return (
       <div key={key} className="space-y-1">
@@ -190,25 +317,14 @@ export function Sidebar() {
         </button>
 
         {isOpen && !isCollapsed && (
-          <div className="ml-6 space-y-1 animate-in slide-in-from-top-2 duration-300">
-            {submenus.map((submenu) => (
-              <Link
-                key={menuItemKey(submenu)}
-                href={`/dashboard/${submenu.path}`}
-                onClick={() => loadPermissions(submenu.id)}
-                className={cn(
-                  "block px-2 py-1.5 text-xs rounded-lg transition-colors relative",
-                  pathname === `/dashboard/${submenu.path}`
-                    ? "text-white font-semibold bg-white/5"
-                    : "text-slate-400 hover:text-white hover:bg-white/5",
-                )}
-              >
-                {pathname === `/dashboard/${submenu.path}` && (
-                  <div className="absolute -left-2 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-sat-cyan shadow-[0_0_8px_#00A9E0]" />
-                )}
-                {submenu.title}
-              </Link>
-            ))}
+          <div className="ml-4 space-y-1 animate-in slide-in-from-top-2 duration-300">
+            {groups.length === 0 ? (
+              <p className="px-2 py-1 text-[10px] text-slate-500">
+                Sin opciones
+              </p>
+            ) : (
+              groups.map(renderGroup)
+            )}
           </div>
         )}
       </div>
