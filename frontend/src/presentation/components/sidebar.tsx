@@ -26,19 +26,13 @@ import { useAccess } from "@/lib/access-context";
 import {
   fetchModulesAction,
   fetchSubmenusAction,
+  type MenuModuleData,
+  type MenuSubmenuData,
 } from "@/actions/menu";
 
-interface ModuleData {
-  id: string;
-  title: string;
-}
-
-interface SubmenuData {
-  id: string;
-  title: string;
-  path: string;
-  icon: string;
-  form: string;
+/** La PK de MAcceso es (id_acceso, orden): el mismo id puede repetirse. */
+function menuItemKey(item: { id: string; orden: string }): string {
+  return `${item.id}|${item.orden}`;
 }
 import SatIcaLogo from "@/components/logo";
 
@@ -64,10 +58,10 @@ function getModuleIcon(title: string) {
 export function Sidebar() {
   const pathname = usePathname();
   const { loadPermissions, accessVersion } = useAccess();
-  const [modules, setModules] = useState<ModuleData[]>([]);
+  const [modules, setModules] = useState<MenuModuleData[]>([]);
   const [openModules, setOpenModules] = useState<string[]>([]);
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const [submenusCache, setSubmenusCache] = useState<Record<string, SubmenuData[]>>({});
+  const [submenusCache, setSubmenusCache] = useState<Record<string, MenuSubmenuData[]>>({});
   const [loadingModules, setLoadingModules] = useState(true);
   const [loadingSubmenus, setLoadingSubmenus] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
@@ -112,9 +106,13 @@ export function Sidebar() {
 
         const openIds = openModulesRef.current;
         const entries = await Promise.all(
-          openIds.map(
-            async (id) => [id, await fetchSubmenusAction(id)] as const,
-          ),
+          openIds.map(async (key) => {
+            const mod = data.find((m) => menuItemKey(m) === key);
+            const submenus = mod
+              ? await fetchSubmenusAction(mod.id, mod.orden)
+              : [];
+            return [key, submenus] as const;
+          }),
         );
         if (!cancelled) {
           setSubmenusCache(Object.fromEntries(entries));
@@ -130,36 +128,38 @@ export function Sidebar() {
   }, [accessVersion]);
 
   const toggleModule = useCallback(
-    async (moduleId: string) => {
-      const isOpening = !openModules.includes(moduleId);
-      setOpenModules(isOpening ? [moduleId] : []);
+    async (module: MenuModuleData) => {
+      const key = menuItemKey(module);
+      const isOpening = !openModules.includes(key);
+      setOpenModules(isOpening ? [key] : []);
 
-      if (isOpening && !submenusCache[moduleId]) {
-        setLoadingSubmenus((prev) => ({ ...prev, [moduleId]: true }));
+      if (isOpening && !submenusCache[key]) {
+        setLoadingSubmenus((prev) => ({ ...prev, [key]: true }));
         try {
-          const data = await fetchSubmenusAction(moduleId);
-          setSubmenusCache((prev) => ({ ...prev, [moduleId]: data }));
+          const data = await fetchSubmenusAction(module.id, module.orden);
+          setSubmenusCache((prev) => ({ ...prev, [key]: data }));
         } catch {
-          setSubmenusCache((prev) => ({ ...prev, [moduleId]: [] }));
+          setSubmenusCache((prev) => ({ ...prev, [key]: [] }));
         } finally {
-          setLoadingSubmenus((prev) => ({ ...prev, [moduleId]: false }));
+          setLoadingSubmenus((prev) => ({ ...prev, [key]: false }));
         }
       }
     },
     [openModules, submenusCache],
   );
 
-  const renderModule = (module: ModuleData) => {
+  const renderModule = (module: MenuModuleData) => {
+    const key = menuItemKey(module);
     const Icon = getModuleIcon(module.title);
-    const isOpen = openModules.includes(module.id);
-    const submenus = submenusCache[module.id] ?? [];
-    const isLoading = loadingSubmenus[module.id];
+    const isOpen = openModules.includes(key);
+    const submenus = submenusCache[key] ?? [];
+    const isLoading = loadingSubmenus[key];
     const isActive = submenus.some((s) => pathname === `/dashboard/${s.path}`);
 
     return (
-      <div key={module.id} className="space-y-1">
+      <div key={key} className="space-y-1">
         <button
-          onClick={() => toggleModule(module.id)}
+          onClick={() => toggleModule(module)}
           className={cn(
             "w-full flex items-center gap-2 px-2 py-2 rounded-lg transition-all duration-200 group",
             isOpen || isActive
@@ -193,7 +193,7 @@ export function Sidebar() {
           <div className="ml-6 space-y-1 animate-in slide-in-from-top-2 duration-300">
             {submenus.map((submenu) => (
               <Link
-                key={submenu.id}
+                key={menuItemKey(submenu)}
                 href={`/dashboard/${submenu.path}`}
                 onClick={() => loadPermissions(submenu.id)}
                 className={cn(

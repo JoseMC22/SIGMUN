@@ -12,6 +12,14 @@ import {
 const MENU_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutos
 const MENU_EPOCH_TTL_MS = 8 * 60 * 60 * 1000; // 8 horas
 const GLOBAL_MENU_EPOCH_KEY = 'menu:epoch:global';
+// sp_LogOut @busc=4 y @busc=8 filtran acc.orden = 'M', pero no devuelven la
+// columna: la PK de MAcceso es (id_acceso, orden) y el menú siempre es 'M'.
+const MENU_ORDEN = 'M';
+
+/** Clave estable de una fila de menú: la PK es (id_acceso, orden). */
+export function menuItemKey(id: string, orden: string): string {
+  return `${id}|${orden}`;
+}
 
 /**
  * Cache del menú por usuario.
@@ -42,9 +50,10 @@ export class MenuService {
         { buscar: 4, parametro: vlogin },
       );
 
-      const records = result.recordset ?? [];
+      const records = this.uniqueItems(result.recordset ?? []);
       const modules = records.map((row) => ({
         id: row.id_acceso.trim(),
+        orden: row.orden?.trim() || MENU_ORDEN,
         title: row.nombre.trim(),
       }));
 
@@ -59,9 +68,10 @@ export class MenuService {
   async getSubmenus(
     moduleId: string,
     vlogin: string,
+    orden: string = MENU_ORDEN,
   ): Promise<MenuSubmenuResponse[]> {
     const scope = await this.cacheScope(vlogin);
-    const cacheKey = `menu:submenus:${scope}:${vlogin}:${moduleId}`;
+    const cacheKey = `menu:submenus:${scope}:${vlogin}:${menuItemKey(moduleId, orden)}`;
 
     const cached = await this.cacheManager.get<MenuSubmenuResponse[]>(cacheKey);
     if (cached) return cached;
@@ -72,9 +82,10 @@ export class MenuService {
         { buscar: 8, parametro: moduleId, password: vlogin },
       );
 
-      const records = result.recordset ?? [];
+      const records = this.uniqueItems(result.recordset ?? []);
       const submenus = records.map((row) => ({
         id: row.id_acceso.trim(),
+        orden: row.orden?.trim() || MENU_ORDEN,
         title: row.nombre.trim(),
         path: row.doform2?.trim() ?? '',
         icon: row.icono?.trim() ?? '',
@@ -103,7 +114,7 @@ export class MenuService {
       const modules = await this.getModules(vlogin);
 
       const results = await Promise.all(
-        modules.map((mod) => this.getSubmenus(mod.id, vlogin)),
+        modules.map((mod) => this.getSubmenus(mod.id, vlogin, mod.orden)),
       );
 
       const paths = results
@@ -153,6 +164,26 @@ export class MenuService {
 
   private userEpochKey(vlogin: string): string {
     return `menu:epoch:${vlogin}`;
+  }
+
+  /**
+   * Descarta filas repetidas usando la PK real (id_acceso, orden).
+   * El DISTINCT del SP deduplica solo por id_acceso, así que un mismo código
+   * con tipos distintos ('M' y 'O') tiene que sobrevivir como dos filas.
+   */
+  private uniqueItems<T extends { id_acceso: string; orden?: string }>(
+    rows: T[],
+  ): T[] {
+    const seen = new Set<string>();
+    return rows.filter((row) => {
+      const key = menuItemKey(
+        row.id_acceso.trim(),
+        row.orden?.trim() || MENU_ORDEN,
+      );
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }
 
   private createEpoch(): string {
