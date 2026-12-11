@@ -40,6 +40,14 @@ export interface SpPerfilAcceso {
   bacceso: string; // "0" or "1"
 }
 
+// ── SP result: busc='11' (objetos por acceso) ──
+
+export interface SpObjetoRow {
+  id_acceso: string;
+  nombre: string;
+  id_objeto: string;
+}
+
 // ── Domain types ──
 
 export interface PerfilRow {

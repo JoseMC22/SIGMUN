@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
+import { MenuService } from '../../menu/menu.service';
 import { ObjectAccessService } from '../object-access/object-access.service';
 import { UsuariosService } from '../usuarios/usuarios.service';
 import { SearchPerfilDto } from './dto/search-perfil.dto';
@@ -10,6 +11,13 @@ import {
   PerfilDetail,
   ModuloRow,
   AccesoRow,
+  SpPerfilRow,
+  SpPerfilTotal,
+  SpPerfilDetail,
+  SpModuloRow,
+  SpAccesoRow as SpPerfilAccesoRow,
+  SpPerfilAcceso,
+  SpObjetoRow,
 } from './dto/perfiles.types';
 
 // ── Pure pagination helper ──
@@ -28,6 +36,7 @@ export class PerfilesService {
     private readonly db: DatabaseService,
     private readonly objectAccessService: ObjectAccessService,
     private readonly usuariosService: UsuariosService,
+    private readonly menuService: MenuService,
   ) {}
 
   async search(dto: SearchPerfilDto): Promise<PaginatedResponse<PerfilRow>> {
@@ -35,7 +44,7 @@ export class PerfilesService {
     const { inicio, final } = calculatePaginationParams(page, pageSize);
 
     // Total count (@busc='6' — params: id_perfil, nombre, nest, returns single scalar)
-    const totalResult = await this.db.executeProcedure<any>(
+    const totalResult = await this.db.executeProcedure<SpPerfilTotal>(
       '[Acceso].[sp_TblPerfil]',
       {
         busc: 6,
@@ -45,10 +54,10 @@ export class PerfilesService {
       },
     );
     const totalRow = totalResult.recordset[0];
-    const total = totalRow ? (Object.values(totalRow)[0] as number) : 0;
+    const total = totalRow?.total ?? 0;
 
     // Paginated rows (@busc='5' — params: id_perfil, nombre, nest, inicio, final)
-    const rowsResult = await this.db.executeProcedure<any>(
+    const rowsResult = await this.db.executeProcedure<SpPerfilRow>(
       '[Acceso].[sp_TblPerfil]',
       {
         busc: 5,
@@ -60,7 +69,7 @@ export class PerfilesService {
       },
     );
 
-    const data = rowsResult.recordset.map((row: any) => ({
+    const data = rowsResult.recordset.map((row) => ({
       id: row.id_perfil ?? '',
       nombre: row.nombre ?? '',
       estado: String(row.nestado) === '1' ? 'ACTIVADO' : 'DESACTIVADO',
@@ -74,12 +83,12 @@ export class PerfilesService {
   // ── Detail (@busc='4') ─────────────────────────────────
 
   async getPerfilById(id: string): Promise<PerfilDetail> {
-    const result = await this.db.executeProcedure<any>(
+    const result = await this.db.executeProcedure<SpPerfilDetail>(
       '[Acceso].[sp_TblPerfil]',
       { busc: 4, id_perfil: id },
     );
     const row = result.recordset[0];
-    if (!row) throw new Error(`Perfil ${id} no encontrado`);
+    if (!row) throw new NotFoundException(`Perfil ${id} no encontrado`);
     return {
       id: row.id_perfil ?? '',
       nombre: row.nombre ?? '',
@@ -90,11 +99,11 @@ export class PerfilesService {
   // ── Módulos (@busc='7') ───────────────────────────────
 
   async getModulos(): Promise<ModuloRow[]> {
-    const result = await this.db.executeProcedure<any>(
+    const result = await this.db.executeProcedure<SpModuloRow>(
       '[Acceso].[sp_TblPerfil]',
       { busc: 7 },
     );
-    return (result.recordset || []).map((row: any) => ({
+    return (result.recordset || []).map((row) => ({
       id_acceso: row.id_acceso ?? '',
       nombre: row.nombre ?? '',
     }));
@@ -103,11 +112,11 @@ export class PerfilesService {
   // ── Accesos por módulo (@busc='8') ────────────────────
 
   async getAccesosByModulo(id_acceso: string): Promise<AccesoRow[]> {
-    const accesosResult = await this.db.executeProcedure<any>(
+    const accesosResult = await this.db.executeProcedure<SpPerfilAccesoRow>(
       '[Acceso].[sp_TblPerfil]',
       { busc: 8, id_acceso },
     );
-    return (accesosResult.recordset || []).map((row: any) => ({
+    return (accesosResult.recordset || []).map((row) => ({
       id_acceso: row.id_acceso ?? '',
       nombre: row.nombre ?? '',
       checked: false,
@@ -121,29 +130,27 @@ export class PerfilesService {
     id_perfil: string,
   ): Promise<AccesoRow[]> {
     const [accesosResult, permisosResult] = await Promise.all([
-      this.db.executeProcedure<any>('[Acceso].[sp_TblPerfil]', {
+      this.db.executeProcedure<SpPerfilAccesoRow>('[Acceso].[sp_TblPerfil]', {
         busc: 8,
         id_acceso,
       }),
-      this.db.executeProcedure<any>('[Acceso].[sp_TblPerfil]', {
+      this.db.executeProcedure<SpPerfilAcceso>('[Acceso].[sp_TblPerfil]', {
         busc: 10,
         id_perfil,
       }),
     ]);
 
-    const accesos: AccesoRow[] = (accesosResult.recordset || []).map(
-      (row: any) => ({
-        id_acceso: row.id_acceso ?? '',
-        nombre: row.nombre ?? '',
-        checked: false,
-      }),
-    );
+    const accesos: AccesoRow[] = (accesosResult.recordset || []).map((row) => ({
+      id_acceso: row.id_acceso ?? '',
+      nombre: row.nombre ?? '',
+      checked: false,
+    }));
 
     // Build a set of checked acceso IDs from busc='10' results
     const checkedIds = new Set<string>(
       (permisosResult.recordset || [])
-        .filter((r: any) => String(r.bacceso) === '1')
-        .map((r: any) => r.id_acceso),
+        .filter((r) => String(r.bacceso) === '1')
+        .map((r) => r.id_acceso),
     );
 
     return accesos.map((a) => ({
@@ -157,11 +164,11 @@ export class PerfilesService {
   async getPerfilAccesos(
     id_perfil: string,
   ): Promise<{ id_acceso: string; bacceso: boolean }[]> {
-    const result = await this.db.executeProcedure<any>(
+    const result = await this.db.executeProcedure<SpPerfilAcceso>(
       '[Acceso].[sp_TblPerfil]',
       { busc: 10, id_perfil },
     );
-    return (result.recordset || []).map((row: any) => ({
+    return (result.recordset || []).map((row) => ({
       id_acceso: row.id_acceso ?? '',
       bacceso: String(row.bacceso) === '1',
     }));
@@ -172,11 +179,11 @@ export class PerfilesService {
   async getObjetosByAcceso(
     id_acceso: string,
   ): Promise<{ id_acceso: string; nombre: string; id_objeto: string }[]> {
-    const result = await this.db.executeProcedure<any>(
+    const result = await this.db.executeProcedure<SpObjetoRow>(
       '[Acceso].[sp_TblPerfil]',
       { busc: 11, id_acceso },
     );
-    return (result.recordset || []).map((row: any) => ({
+    return (result.recordset || []).map((row) => ({
       id_acceso: row.id_acceso ?? '',
       nombre: row.nombre ?? '',
       id_objeto: row.id_objeto ?? '',
@@ -192,17 +199,17 @@ export class PerfilesService {
     { id_acceso: string; nombre: string; id_objeto: string; checked: boolean }[]
   > {
     const [objetosResult, permisosResult] = await Promise.all([
-      this.db.executeProcedure<any>('[Acceso].[sp_TblPerfil]', {
+      this.db.executeProcedure<SpObjetoRow>('[Acceso].[sp_TblPerfil]', {
         busc: 11,
         id_acceso,
       }),
-      this.db.executeProcedure<any>('[Acceso].[sp_TblPerfil]', {
+      this.db.executeProcedure<SpPerfilAcceso>('[Acceso].[sp_TblPerfil]', {
         busc: 10,
         id_perfil,
       }),
     ]);
 
-    const objetos = (objetosResult.recordset || []).map((row: any) => ({
+    const objetos = (objetosResult.recordset || []).map((row) => ({
       id_acceso: row.id_acceso ?? '',
       nombre: row.nombre ?? '',
       id_objeto: row.id_objeto ?? '',
@@ -211,8 +218,8 @@ export class PerfilesService {
 
     const checkedIds = new Set<string>(
       (permisosResult.recordset || [])
-        .filter((r: any) => String(r.bacceso) === '1')
-        .map((r: any) => r.id_acceso),
+        .filter((r) => String(r.bacceso) === '1')
+        .map((r) => r.id_acceso),
     );
 
     return objetos.map((o) => ({
@@ -224,10 +231,14 @@ export class PerfilesService {
   // ── Delete (@busc='3') ───────────────────────────────
 
   async delete(id_perfil: string): Promise<void> {
-    await this.db.executeProcedure<any>('[Acceso].[sp_TblPerfil]', {
+    const logins = await this.usuariosService.getLoginsByPerfil(id_perfil);
+
+    await this.db.executeProcedure<unknown>('[Acceso].[sp_TblPerfil]', {
       busc: 3,
       id_perfil,
     });
+
+    await this.menuService.invalidateUsers(logins);
   }
 
   // ── Toggle acceso permiso (@busc='9') ─────────────────
@@ -238,7 +249,7 @@ export class PerfilesService {
     bacceso: string,
     id_acceso_parent: string,
   ): Promise<void> {
-    await this.db.executeProcedure<any>('[Acceso].[sp_TblPerfil]', {
+    await this.db.executeProcedure<unknown>('[Acceso].[sp_TblPerfil]', {
       busc: 9,
       id_perfil,
       id_acceso,
@@ -246,6 +257,10 @@ export class PerfilesService {
     });
 
     const logins = await this.usuariosService.getLoginsByPerfil(id_perfil);
+
+    // El menú se arma a partir de estos permisos: invalidarlo para que el
+    // próximo pedido del sidebar refleje el cambio sin reiniciar el backend.
+    await this.menuService.invalidateUsers(logins);
     await this.objectAccessService.invalidateAndNotify(
       id_acceso_parent,
       logins,
@@ -255,7 +270,7 @@ export class PerfilesService {
   // ── Save / Update (@busc='2') ─────────────────────────
 
   async save(dto: SavePerfilDto): Promise<{ id: string }> {
-    const result = await this.db.executeProcedure<any>(
+    const result = await this.db.executeProcedure<SpPerfilDetail>(
       '[Acceso].[sp_TblPerfil]',
       {
         busc: 2,

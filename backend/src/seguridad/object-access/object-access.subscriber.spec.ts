@@ -53,9 +53,7 @@ describe('ObjectAccessSubscriber', () => {
       const sub = subscriber.getObservable('alice').subscribe();
       sub.unsubscribe();
 
-      expect(mockRedis.subscribe).toHaveBeenCalledWith(
-        'access:changed:alice',
-      );
+      expect(mockRedis.subscribe).toHaveBeenCalledWith('access:changed:alice');
     });
 
     it('should return an rxjs Observable', () => {
@@ -264,6 +262,39 @@ describe('ObjectAccessSubscriber', () => {
       expect(keepalives.length).toBe(3);
 
       sub.unsubscribe();
+    });
+
+    it('should emit access:invalidated to local subscribers via notifyLocal', () => {
+      const received: MessageEvent[] = [];
+      const sub = noRedisSubscriber.getObservable('alice').subscribe((e) => {
+        received.push(e);
+      });
+
+      noRedisSubscriber.notifyLocal('alice', 42);
+
+      expect(received).toContainEqual({
+        type: 'access:invalidated',
+        data: { id_acceso: 42 },
+      });
+
+      sub.unsubscribe();
+    });
+
+    it('should not emit to subscribers of another user', () => {
+      const received: MessageEvent[] = [];
+      const sub = noRedisSubscriber.getObservable('alice').subscribe((e) => {
+        received.push(e);
+      });
+
+      noRedisSubscriber.notifyLocal('bob', 42);
+
+      expect(received).toHaveLength(0);
+
+      sub.unsubscribe();
+    });
+
+    it('should not throw when notifying a user without subscribers', () => {
+      expect(() => noRedisSubscriber.notifyLocal('nobody', 1)).not.toThrow();
     });
   });
 });

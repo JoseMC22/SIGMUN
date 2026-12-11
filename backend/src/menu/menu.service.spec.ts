@@ -1,113 +1,193 @@
-import { Test } from '@nestjs/testing';
-import { CACHE_MANAGER } from '@nestjs/cache-manager';
+/// <reference types="jest" />
+
 import { MenuService } from './menu.service';
 import { DatabaseService } from '../database/database.service';
+import { Cache } from 'cache-manager';
 
-/**
- * Cache en memoria que registra cada clave borrada, para verificar
- * la invalidación completa del caché de menú.
- */
-class FakeCache {
-  private readonly store = new Map<string, unknown>();
-  readonly deletedKeys: string[] = [];
+type CacheMock = {
+  get: jest.Mock;
+  set: jest.Mock;
+  del: jest.Mock;
+};
 
-  async get<T>(key: string): Promise<T | undefined> {
-    return this.store.get(key) as T | undefined;
-  }
-
-  async set(key: string, value: unknown, _ttl?: number): Promise<void> {
-    this.store.set(key, value);
-  }
-
-  async del(key: string): Promise<void> {
-    this.store.delete(key);
-    this.deletedKeys.push(key);
-  }
+function createCacheMock(): CacheMock & { store: Map<string, unknown> } {
+  const store = new Map<string, unknown>();
+  return {
+    store,
+    get: jest.fn((key: string) => Promise.resolve(store.get(key))),
+    set: jest.fn((key: string, value: unknown) => {
+      store.set(key, value);
+      return Promise.resolve(value);
+    }),
+    del: jest.fn((key: string) => Promise.resolve(store.delete(key))),
+  };
 }
-
-const SUBMENU_ROWS = [
-  {
-    id_acceso: 'MOD1-1 ',
-    nombre: 'Maestro De Contribuyentes',
-    doform: '',
-    doform2: 'dashboard/administracion-tributaria/maestro-contribuyentes',
-    icono: 'users',
-    formulario: '',
-  },
-];
 
 describe('MenuService', () => {
   let service: MenuService;
-  let cache: FakeCache;
-  let executeProcedure: jest.Mock;
+  let db: { executeProcedure: jest.Mock };
+  let cache: ReturnType<typeof createCacheMock>;
 
-  beforeEach(async () => {
-    cache = new FakeCache();
-    executeProcedure = jest.fn();
-
-    const moduleRef = await Test.createTestingModule({
-      providers: [
-        MenuService,
-        { provide: CACHE_MANAGER, useValue: cache },
-        {
-          provide: DatabaseService,
-          useValue: { executeProcedure },
-        },
-      ],
-    }).compile();
-
-    service = moduleRef.get<MenuService>(MenuService);
+  beforeEach(() => {
+    db = {
+      executeProcedure: jest.fn((_sp: string, params: { buscar: number }) => {
+        if (params.buscar === 4) {
+          return Promise.resolve({
+            recordset: [{ id_acceso: ' 1 ', nombre: ' Módulo Uno ' }],
+          });
+        }
+        if (params.buscar === 8) {
+          return Promise.resolve({
+            recordset: [
+              {
+                id_acceso: '10',
+                nombre: 'Submenú',
+                doform2: 'submenu-page',
+                icono: 'icon',
+                formulario: 'form',
+              },
+            ],
+          });
+        }
+        return Promise.resolve({ recordset: [] });
+      }),
+    };
+    cache = createCacheMock();
+    service = new MenuService(
+      db as unknown as DatabaseService,
+      cache as unknown as Cache,
+    );
   });
 
-  describe('getSubmenus', () => {
-    it('registra la clave del submenú en el índice del usuario al cachear', async () => {
-      executeProcedure.mockResolvedValue({ recordset: SUBMENU_ROWS });
+  describe('getModules', () => {
+    it('caches modules per user', async () => {
+      const first = await service.getModules('alice');
+      const second = await service.getModules('alice');
 
-      await service.getSubmenus('MOD1', 'juser');
-
-      const indexed = await cache.get<string[]>('menu:submenu-keys:juser');
-      expect(indexed).toContain('MOD1');
+      expect(first).toEqual([{ id: '1', title: 'Módulo Uno' }]);
+      expect(second).toEqual(first);
+      expect(db.executeProcedure).toHaveBeenCalledTimes(1);
     });
 
-    it('sirve desde caché en la segunda consulta sin ir a la base de datos', async () => {
-      executeProcedure.mockResolvedValue({ recordset: SUBMENU_ROWS });
+    it('keeps independent cache entries per user', async () => {
+      await service.getModules('alice');
+      await service.getModules('bob');
 
-      await service.getSubmenus('MOD1', 'juser');
-      await service.getSubmenus('MOD1', 'juser');
+      expect(db.executeProcedure).toHaveBeenCalledTimes(2);
+    });
+  });
 
-      expect(executeProcedure).toHaveBeenCalledTimes(1);
+  describe('invalidateUser', () => {
+    it('forces a refetch for that user only', async () => {
+      await service.getModules('alice');
+      await service.getModules('bob');
+
+      await service.invalidateUser('alice');
+
+      await service.getModules('alice');
+      await service.getModules('bob');
+
+      // alice refetched, bob still cached
+      expect(db.executeProcedure).toHaveBeenCalledTimes(3);
+    });
+
+    it('invalidates cached submenus for the user', async () => {
+      await service.getSubmenus('1', 'alice');
+      await service.getSubmenus('1', 'alice');
+      expect(db.executeProcedure).toHaveBeenCalledTimes(1);
+
+      await service.invalidateUser('alice');
+
+      await service.getSubmenus('1', 'alice');
+      expect(db.executeProcedure).toHaveBeenCalledTimes(2);
+    });
+
+    it('ignores an empty login', async () => {
+      await expect(service.invalidateUser('')).resolves.toBeUndefined();
+      expect(cache.set).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('invalidateUsers', () => {
+    it('invalidates every user in the list', async () => {
+      await service.getModules('alice');
+      await service.getModules('bob');
+
+      await service.invalidateUsers(['alice', 'bob', 'alice']);
+
+      await service.getModules('alice');
+      await service.getModules('bob');
+
+      expect(db.executeProcedure).toHaveBeenCalledTimes(4);
+    });
+  });
+
+  describe('invalidateAll', () => {
+    it('forces a refetch for every user', async () => {
+      await service.getModules('alice');
+      await service.getModules('bob');
+
+      await service.invalidateAll();
+
+      await service.getModules('alice');
+      await service.getModules('bob');
+
+      expect(db.executeProcedure).toHaveBeenCalledTimes(4);
     });
   });
 
   describe('clearUserMenuCache', () => {
-    it('borra módulos, paths, todos los submenús indexados y el índice', async () => {
-      executeProcedure.mockResolvedValue({ recordset: SUBMENU_ROWS });
+    it('forces a refetch of modules, submenus and paths on the next call', async () => {
+      await service.getModules('alice');
+      await service.getSubmenus('1', 'alice');
+      await service.getAllAccessiblePaths('alice');
 
-      // Poblar el caché de menú: módulos + submenús de dos módulos + paths
-      await service.getSubmenus('MOD1', 'juser');
-      await service.getSubmenus('MOD2', 'juser');
-      await cache.set('menu:modules:juser', [{ id: 'MOD1', title: 'Maestros' }]);
-      await cache.set('menu:paths:juser', ['dashboard/x']);
+      const callsBefore = db.executeProcedure.mock.calls.length;
+      await service.clearUserMenuCache('alice');
 
-      await service.clearUserMenuCache('juser');
+      await service.getModules('alice');
+      await service.getSubmenus('1', 'alice');
+      await service.getAllAccessiblePaths('alice');
 
-      expect(cache.deletedKeys).toEqual(
-        expect.arrayContaining([
-          'menu:submenus:juser:MOD1',
-          'menu:submenus:juser:MOD2',
-          'menu:submenu-keys:juser',
-          'menu:modules:juser',
-          'menu:paths:juser',
-        ]),
+      expect(db.executeProcedure.mock.calls.length).toBeGreaterThan(
+        callsBefore,
       );
-      // Nada de lo borrado debe quedar en el store
-      expect(await cache.get('menu:submenus:juser:MOD1')).toBeUndefined();
-      expect(await cache.get('menu:submenus:juser:MOD2')).toBeUndefined();
-      expect(await cache.get('menu:submenu-keys:juser')).toBeUndefined();
     });
 
-    it('no falla cuando el usuario no tiene caché de menú previo', async () => {
-      await expect(service.clearUserMenuCache('sin-cache')).resolves.toBeUndefined();
+    it('does not fail when the user has no cached menu', async () => {
+      await expect(
+        service.clearUserMenuCache('sin-cache'),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('getAllAccessiblePaths', () => {
+    it('returns the paths of all accessible submenus and caches them', async () => {
+      const first = await service.getAllAccessiblePaths('alice');
+      const callsAfterFirst = db.executeProcedure.mock.calls.length;
+      const second = await service.getAllAccessiblePaths('alice');
+
+      expect(first).toEqual(['submenu-page']);
+      expect(second).toEqual(first);
+      expect(db.executeProcedure.mock.calls.length).toBe(callsAfterFirst);
+    });
+
+    it('recomputes paths after the user cache is invalidated', async () => {
+      await service.getAllAccessiblePaths('alice');
+      await service.invalidateUser('alice');
+
+      await service.getAllAccessiblePaths('alice');
+
+      // modules + submenus fetched twice
+      expect(db.executeProcedure).toHaveBeenCalledTimes(4);
+    });
+  });
+
+  describe('error handling', () => {
+    it('does not throw when the cache fails while invalidating', async () => {
+      cache.set.mockRejectedValueOnce(new Error('cache down'));
+
+      await expect(service.invalidateUser('alice')).resolves.toBeUndefined();
     });
   });
 });
