@@ -31,11 +31,12 @@ describe("Sidebar", () => {
     accessState.accessVersion = 0;
     accessState.loadPermissions.mockReset();
     mockedFetchModules.mockResolvedValue([
-      { id: "1", title: "Seguridad" },
+      { id: "1", orden: "M", title: "Seguridad" },
     ]);
     mockedFetchSubmenus.mockResolvedValue([
       {
         id: "10",
+        orden: "M",
         title: "Perfiles",
         path: "seguridad/perfiles",
         icon: "",
@@ -71,6 +72,7 @@ describe("Sidebar", () => {
     fireEvent.click(screen.getByText("Seguridad"));
     await screen.findByText("Perfiles");
     expect(mockedFetchSubmenus).toHaveBeenCalledTimes(1);
+    expect(mockedFetchSubmenus).toHaveBeenCalledWith("1", "M");
 
     accessState.accessVersion = 1;
     rerender(<Sidebar />);
@@ -78,5 +80,17 @@ describe("Sidebar", () => {
     await waitFor(() => {
       expect(mockedFetchSubmenus).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("renders the same id_acceso twice when the orden differs", async () => {
+    mockedFetchModules.mockResolvedValue([
+      { id: "02.03.01", orden: "M", title: "Reportes" },
+      { id: "02.03.01", orden: "O", title: "Pagos Entradas / Pagar" },
+    ]);
+
+    render(<Sidebar />);
+
+    await screen.findByText("Reportes");
+    expect(screen.getByText("Pagos Entradas / Pagar")).toBeTruthy();
   });
 });

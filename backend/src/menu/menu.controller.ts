@@ -1,4 +1,12 @@
-import { Controller, Get, Param, Request, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  Query,
+  Request,
+  UseGuards,
+} from '@nestjs/common';
+import { z } from 'zod';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { JwtPayload } from '../auth/dto/auth.dto';
 import { MenuService } from './menu.service';
@@ -17,11 +25,14 @@ export class MenuController {
   @Get('modules/:id/submenus')
   async getSubmenus(
     @Param('id') moduleId: string,
+    @Query('orden') orden: string | undefined,
     @Request() req: { user: JwtPayload },
   ) {
+    const ordenValue = z.string().max(8).optional().parse(orden);
     const submenus = await this.menuService.getSubmenus(
       moduleId,
       req.user.username,
+      ordenValue,
     );
     return { submenus };
   }

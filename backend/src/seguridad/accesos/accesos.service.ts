@@ -107,10 +107,11 @@ export class AccesosService {
 
   // ── Acceso por ID (@busc='3') ─────────────────────────
 
-  async getById(id: string): Promise<AccesoRow | null> {
+  async getById(id: string, orden = ''): Promise<AccesoRow | null> {
+    // Un id_acceso puede repetirse con distinto orden; se filtra por la pareja.
     const result = await this.db.executeProcedure<SpAccesoRow>(
       '[Acceso].[SP_MAcceso]',
-      { busc: 3, id_acceso: id },
+      { busc: 3, id_acceso: id, orden },
     );
     const row = result.recordset[0];
     if (!row) return null;
@@ -136,6 +137,8 @@ export class AccesosService {
         busc,
         id_acceso: dto.id_acceso,
         acceso_antiguo: dto.id_acceso_old || dto.id_acceso,
+        // En edición se ubica la fila por la PK completa (id_acceso, orden).
+        orden_antiguo: dto.id_acceso_old ? dto.orden_old || dto.orden : '',
         orden: dto.orden,
         menu: dto.menu,
         pantalla: dto.pantalla,
@@ -153,10 +156,10 @@ export class AccesosService {
 
   // ── Eliminar (@busc='4') ─────────────────────────────
 
-  async delete(id: string): Promise<{ id_acceso: string }> {
+  async delete(id: string, orden = ''): Promise<{ id_acceso: string }> {
     const result = await this.db.executeProcedure<SpAccesoRow>(
       '[Acceso].[SP_MAcceso]',
-      { busc: 4, id_acceso: id },
+      { busc: 4, id_acceso: id, orden },
     );
     const row = result.recordset?.[0];
     await this.menuService.invalidateAll();

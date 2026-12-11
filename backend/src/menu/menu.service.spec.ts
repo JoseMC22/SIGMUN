@@ -64,9 +64,42 @@ describe('MenuService', () => {
       const first = await service.getModules('alice');
       const second = await service.getModules('alice');
 
-      expect(first).toEqual([{ id: '1', title: 'Módulo Uno' }]);
+      expect(first).toEqual([{ id: '1', orden: 'M', title: 'Módulo Uno' }]);
       expect(second).toEqual(first);
       expect(db.executeProcedure).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the same id_acceso as two rows when orden differs', async () => {
+      db.executeProcedure.mockResolvedValue({
+        recordset: [
+          { id_acceso: '02.03.01', nombre: 'Reportes', orden: 'M' },
+          {
+            id_acceso: '02.03.01',
+            nombre: 'Pagos Entradas / Pagar',
+            orden: 'O',
+          },
+        ],
+      });
+
+      const modules = await service.getModules('alice');
+
+      expect(modules).toEqual([
+        { id: '02.03.01', orden: 'M', title: 'Reportes' },
+        { id: '02.03.01', orden: 'O', title: 'Pagos Entradas / Pagar' },
+      ]);
+    });
+
+    it('collapses rows that repeat the same id_acceso + orden pair', async () => {
+      db.executeProcedure.mockResolvedValue({
+        recordset: [
+          { id_acceso: '1', nombre: 'Módulo Uno', orden: 'M' },
+          { id_acceso: '1', nombre: 'Módulo Uno', orden: 'M' },
+        ],
+      });
+
+      const modules = await service.getModules('alice');
+
+      expect(modules).toHaveLength(1);
     });
 
     it('keeps independent cache entries per user', async () => {
@@ -99,6 +132,13 @@ describe('MenuService', () => {
       await service.invalidateUser('alice');
 
       await service.getSubmenus('1', 'alice');
+      expect(db.executeProcedure).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps separate submenu caches when the same id has another orden', async () => {
+      await service.getSubmenus('02.03.01', 'alice', 'M');
+      await service.getSubmenus('02.03.01', 'alice', 'O');
+
       expect(db.executeProcedure).toHaveBeenCalledTimes(2);
     });
 
