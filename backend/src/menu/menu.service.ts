@@ -7,6 +7,7 @@ import {
   SpMenuSubmoduleResult,
   MenuModuleResponse,
   MenuSubmenuResponse,
+  MenuGroupResponse,
 } from './dto/menu.dto';
 
 const MENU_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutos
@@ -69,11 +70,11 @@ export class MenuService {
     moduleId: string,
     vlogin: string,
     orden: string = MENU_ORDEN,
-  ): Promise<MenuSubmenuResponse[]> {
+  ): Promise<MenuGroupResponse[]> {
     const scope = await this.cacheScope(vlogin);
     const cacheKey = `menu:submenus:${scope}:${vlogin}:${menuItemKey(moduleId, orden)}`;
 
-    const cached = await this.cacheManager.get<MenuSubmenuResponse[]>(cacheKey);
+    const cached = await this.cacheManager.get<MenuGroupResponse[]>(cacheKey);
     if (cached) return cached;
 
     try {
@@ -83,14 +84,16 @@ export class MenuService {
       );
 
       const records = this.uniqueItems(result.recordset ?? []);
-      const submenus = records.map((row) => ({
-        id: row.id_acceso.trim(),
-        orden: row.orden?.trim() || MENU_ORDEN,
-        title: row.nombre.trim(),
-        path: row.doform2?.trim() ?? '',
-        icon: row.icono?.trim() ?? '',
-        form: row.formulario?.trim() ?? '',
-      }));
+      const submenus = this.groupSubmenus(
+        records.map((row) => ({
+          id: row.id_acceso.trim(),
+          orden: row.orden?.trim() || MENU_ORDEN,
+          title: row.nombre.trim(),
+          path: row.doform2?.trim() ?? '',
+          icon: row.icono?.trim() ?? '',
+          form: row.formulario?.trim() ?? '',
+        })),
+      );
 
       await this.cacheManager.set(cacheKey, submenus, MENU_CACHE_TTL_MS);
       return submenus;
@@ -113,13 +116,16 @@ export class MenuService {
     try {
       const modules = await this.getModules(vlogin);
 
-      const results = await Promise.all(
+      const groups = await Promise.all(
         modules.map((mod) => this.getSubmenus(mod.id, vlogin, mod.orden)),
       );
 
-      const paths = results
+      const paths = groups
         .flat()
-        .map((sub) => sub.path)
+        .flatMap((group) => [
+          group.path,
+          ...group.children.map((child) => child.path),
+        ])
         .filter(Boolean);
 
       await this.cacheManager.set(cacheKey, paths, MENU_CACHE_TTL_MS);
@@ -160,6 +166,49 @@ export class MenuService {
    */
   async clearUserMenuCache(vlogin: string): Promise<void> {
     await this.invalidateUser(vlogin);
+  }
+
+  /**
+   * Arma los dos niveles que cuelgan del módulo: grupos XX.YY.00 con sus
+   * pantallas XX.YY.ZZ. Si el SP no devuelve la fila del grupo pero sí sus
+   * hijos, se sintetiza un grupo para no perder pantallas.
+   */
+  private groupSubmenus(rows: MenuSubmenuResponse[]): MenuGroupResponse[] {
+    const groups = new Map<string, MenuGroupResponse>();
+    const leaves: MenuSubmenuResponse[] = [];
+
+    for (const row of rows) {
+      if (row.id.slice(-2) === '00') {
+        groups.set(row.id, { ...row, children: [] });
+      } else {
+        leaves.push(row);
+      }
+    }
+
+    for (const leaf of leaves) {
+      const groupId = `${leaf.id.slice(0, 5)}.00`;
+      let group = groups.get(groupId);
+      if (!group) {
+        group = {
+          id: groupId,
+          orden: leaf.orden,
+          title: groupId,
+          path: '',
+          icon: '',
+          form: '',
+          children: [],
+        };
+        groups.set(groupId, group);
+      }
+      group.children.push(leaf);
+    }
+
+    return [...groups.values()]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((group) => ({
+        ...group,
+        children: group.children.sort((a, b) => a.id.localeCompare(b.id)),
+      }));
   }
 
   private userEpochKey(vlogin: string): string {

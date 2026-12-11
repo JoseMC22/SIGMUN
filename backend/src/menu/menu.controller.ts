@@ -29,12 +29,12 @@ export class MenuController {
     @Request() req: { user: JwtPayload },
   ) {
     const ordenValue = z.string().max(8).optional().parse(orden);
-    const submenus = await this.menuService.getSubmenus(
+    const groups = await this.menuService.getSubmenus(
       moduleId,
       req.user.username,
       ordenValue,
     );
-    return { submenus };
+    return { groups };
   }
 
   @Get('all')

@@ -32,3 +32,11 @@ export interface MenuSubmenuResponse {
   icon: string;
   form: string;
 }
+
+/**
+ * Menú de tres niveles: el primer nivel son los módulos (XX.00.00), el
+ * segundo los grupos (XX.YY.00) y el tercero las pantallas (XX.YY.ZZ).
+ */
+export interface MenuGroupResponse extends MenuSubmenuResponse {
+  children: MenuSubmenuResponse[];
+}

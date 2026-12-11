@@ -25,24 +25,34 @@ import { fetchModulesAction, fetchSubmenusAction } from "@/actions/menu";
 const mockedFetchModules = vi.mocked(fetchModulesAction);
 const mockedFetchSubmenus = vi.mocked(fetchSubmenusAction);
 
+const GRUPO_MAESTROS = {
+  id: "01.01.00",
+  orden: "M",
+  title: "Maestros",
+  path: "",
+  icon: "",
+  form: "",
+  children: [
+    {
+      id: "01.01.01",
+      orden: "M",
+      title: "Maestro De Contribuyentes",
+      path: "administracion-tributaria/maestro-contribuyentes",
+      icon: "",
+      form: "",
+    },
+  ],
+};
+
 describe("Sidebar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     accessState.accessVersion = 0;
     accessState.loadPermissions.mockReset();
     mockedFetchModules.mockResolvedValue([
-      { id: "1", orden: "M", title: "Seguridad" },
+      { id: "01.00.00", orden: "M", title: "Seguridad" },
     ]);
-    mockedFetchSubmenus.mockResolvedValue([
-      {
-        id: "10",
-        orden: "M",
-        title: "Perfiles",
-        path: "seguridad/perfiles",
-        icon: "",
-        form: "",
-      },
-    ]);
+    mockedFetchSubmenus.mockResolvedValue([GRUPO_MAESTROS]);
   });
 
   it("loads modules on mount", async () => {
@@ -65,14 +75,30 @@ describe("Sidebar", () => {
     });
   });
 
+  it("shows the second level and expands it into third-level screens", async () => {
+    render(<Sidebar />);
+    await screen.findByText("Seguridad");
+
+    fireEvent.click(screen.getByText("Seguridad"));
+    await screen.findByText("Maestros");
+    expect(mockedFetchSubmenus).toHaveBeenCalledWith("01.00.00", "M");
+    // El tercer nivel no se muestra hasta expandir el grupo.
+    expect(screen.queryByText("Maestro De Contribuyentes")).toBeNull();
+
+    fireEvent.click(screen.getByText("Maestros"));
+
+    expect(
+      screen.getByText("Maestro De Contribuyentes"),
+    ).toBeTruthy();
+  });
+
   it("refreshes the submenus of the open module after an access change", async () => {
     const { rerender } = render(<Sidebar />);
     await screen.findByText("Seguridad");
 
     fireEvent.click(screen.getByText("Seguridad"));
-    await screen.findByText("Perfiles");
+    await screen.findByText("Maestros");
     expect(mockedFetchSubmenus).toHaveBeenCalledTimes(1);
-    expect(mockedFetchSubmenus).toHaveBeenCalledWith("1", "M");
 
     accessState.accessVersion = 1;
     rerender(<Sidebar />);
@@ -92,5 +118,52 @@ describe("Sidebar", () => {
 
     await screen.findByText("Reportes");
     expect(screen.getByText("Pagos Entradas / Pagar")).toBeTruthy();
+  });
+
+  it("keeps a second level that is also a screen reachable as a link", async () => {
+    mockedFetchSubmenus.mockResolvedValue([
+      {
+        ...GRUPO_MAESTROS,
+        id: "01.03.00",
+        title: "Reportes",
+        path: "administracion-tributaria/reportes",
+      },
+    ]);
+
+    render(<Sidebar />);
+    await screen.findByText("Seguridad");
+    fireEvent.click(screen.getByText("Seguridad"));
+
+    const link = await screen.findByRole("link", { name: "Reportes" });
+    expect(link.getAttribute("href")).toBe(
+      "/dashboard/administracion-tributaria/reportes",
+    );
+  });
+
+  it("does not link screens that have no route yet", async () => {
+    mockedFetchSubmenus.mockResolvedValue([
+      {
+        ...GRUPO_MAESTROS,
+        children: [
+          {
+            id: "01.01.02",
+            orden: "M",
+            title: "Pantalla sin ruta",
+            path: "",
+            icon: "",
+            form: "",
+          },
+        ],
+      },
+    ]);
+
+    render(<Sidebar />);
+    await screen.findByText("Seguridad");
+    fireEvent.click(screen.getByText("Seguridad"));
+    const grupo = await screen.findByText("Maestros");
+    fireEvent.click(grupo);
+
+    const item = screen.getByText("Pantalla sin ruta");
+    expect(item.closest("a")).toBeNull();
   });
 });
