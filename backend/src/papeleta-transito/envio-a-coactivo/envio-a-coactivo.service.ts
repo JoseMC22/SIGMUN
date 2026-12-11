@@ -27,24 +27,24 @@ export class EnvioCoactivoService {
         dniconduc: (dto.dniconduc || '').trim(),
       };
 
-      // 1. Total Count (@msquery = '1')
-      const resTotal = await this.db.executeProcedure('Papeleta.consultainfractorcoac', {
-        msquery: '1',
-        ...spParamsBase,
-        start: 0,
-        end: 10,
-      });
+      // Run Count (@msquery='1') and Data (@msquery='2') concurrently via Promise.all
+      const [resTotal, resRows] = await Promise.all([
+        this.db.executeProcedure('Papeleta.consultainfractorcoac', {
+          msquery: '1',
+          ...spParamsBase,
+          start: 0,
+          end: 10,
+        }),
+        this.db.executeProcedure('Papeleta.consultainfractorcoac', {
+          msquery: '2',
+          ...spParamsBase,
+          start: Number(start),
+          end: Number(end),
+        }),
+      ]);
 
       const totalRow = resTotal.recordset?.[0];
       const total = totalRow ? Number(Object.values(totalRow as any)[0] ?? 0) : 0;
-
-      // 2. Data Rows (@msquery = '2')
-      const resRows = await this.db.executeProcedure('Papeleta.consultainfractorcoac', {
-        msquery: '2',
-        ...spParamsBase,
-        start: Number(start),
-        end: Number(end),
-      });
 
       const rawRows = resRows.recordset || [];
       const rows = rawRows.map((row: any) => {

@@ -88,17 +88,18 @@ export class RegistroSolicitudService {
         checkfrac: checkfrac || '0',
       };
 
-      const totalResult = await this.db.executeProcedure<any>(
-        '[Rentas].[sp_Mcontribuyente]',
-        { busc: 15, ...SP_PARAMS },
-      );
+      const [totalResult, rowsResult] = await Promise.all([
+        this.db.executeProcedure<any>(
+          '[Rentas].[sp_Mcontribuyente]',
+          { busc: 15, ...SP_PARAMS },
+        ),
+        this.db.executeProcedure<any>(
+          '[Rentas].[sp_Mcontribuyente]',
+          { busc: 14, inicio, final, ...SP_PARAMS },
+        ),
+      ]);
       const totalRow = totalResult.recordset[0];
       total = totalRow ? (Object.values(totalRow)[0] as number) : 0;
-
-      const rowsResult = await this.db.executeProcedure<any>(
-        '[Rentas].[sp_Mcontribuyente]',
-        { busc: 14, inicio, final, ...SP_PARAMS },
-      );
 
       data = rowsResult.recordset.map((row) => ({
         codigo: row.codigo ?? '',
@@ -118,17 +119,18 @@ export class RegistroSolicitudService {
       }));
     } else if (tipo_busqueda === 'V') {
       // Placa/Vehículo search (busc 17 for count, busc 18 for rows)
-      const totalResult = await this.db.executeProcedure<any>(
-        '[Rentas].[sp_Mcontribuyente]',
-        { busc: 17, placa: placa || '' },
-      );
+      const [totalResult, rowsResult] = await Promise.all([
+        this.db.executeProcedure<any>(
+          '[Rentas].[sp_Mcontribuyente]',
+          { busc: 17, placa: placa || '' },
+        ),
+        this.db.executeProcedure<any>(
+          '[Rentas].[sp_Mcontribuyente]',
+          { busc: 18, placa: placa || '', inicio, final },
+        ),
+      ]);
       const totalRow = totalResult.recordset[0];
       total = totalRow ? (Object.values(totalRow)[0] as number) : 0;
-
-      const rowsResult = await this.db.executeProcedure<any>(
-        '[Rentas].[sp_Mcontribuyente]',
-        { busc: 18, placa: placa || '', inicio, final },
-      );
 
       data = rowsResult.recordset.map((row) => ({
         codigo: row.codigo ?? '',
@@ -158,17 +160,18 @@ export class RegistroSolicitudService {
         checkfrac: checkfrac || '0',
       };
 
-      const totalResult = await this.db.executeProcedure<SpContribuyenteTotal>(
-        '[Rentas].[sp_Mcontribuyente]',
-        { busc: 6, ...SP_PARAMS },
-      );
+      const [totalResult, rowsResult] = await Promise.all([
+        this.db.executeProcedure<SpContribuyenteTotal>(
+          '[Rentas].[sp_Mcontribuyente]',
+          { busc: 6, ...SP_PARAMS },
+        ),
+        this.db.executeProcedure<SpContribuyenteSearchRow>(
+          '[Rentas].[sp_Mcontribuyente]',
+          { busc: 5, inicio, final, ...SP_PARAMS },
+        ),
+      ]);
       const totalRow = totalResult.recordset[0];
       total = totalRow ? Object.values(totalRow)[0] as number : 0;
-
-      const rowsResult = await this.db.executeProcedure<SpContribuyenteSearchRow>(
-        '[Rentas].[sp_Mcontribuyente]',
-        { busc: 5, inicio, final, ...SP_PARAMS },
-      );
 
       data = rowsResult.recordset.map((row) => ({
         codigo: row.codigo ?? '',

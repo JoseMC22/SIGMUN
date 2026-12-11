@@ -51,6 +51,9 @@ export async function obtenerDatosReporteEstadoCuentaAction(params: {
   conductor?: string;
   dni?: string;
   estado?: string;
+  usuario?: string;
+  idrecibo?: string;
+  generarLiquidacion?: boolean;
 }) {
   try {
     const response = await authFetch('/papeleta-transito/acciones/reporte-estado-cuenta', {
@@ -62,7 +65,7 @@ export async function obtenerDatosReporteEstadoCuentaAction(params: {
       return { success: false as const, error: errorData.message ?? `Error ${response.status}` };
     }
     const result = await response.json();
-    return { success: true as const, data: result.data };
+    return { success: true as const, data: result.data, nliqui: result.nliqui as string | undefined };
   } catch (error) {
     return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
   }

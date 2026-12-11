@@ -17,24 +17,46 @@ type PlantillaResult =
   | { success: true; data: PlantillaReporteData }
   | { success: false; error: string };
 
+const templateCache = new Map<string, PlantillaReporteData>();
+
+async function loadTemplateCached(
+  folder: string,
+  htmlFile: string,
+  cssFile: string,
+  errorLabel: string,
+): Promise<PlantillaResult> {
+  const cached = templateCache.get(folder);
+  if (cached) {
+    return { success: true, data: cached };
+  }
+  try {
+    const dir = path.join(REPORTES_BASE_DIR, folder);
+    const [html, css] = await Promise.all([
+      readFile(path.join(dir, htmlFile), "utf8"),
+      readFile(path.join(dir, cssFile), "utf8"),
+    ]);
+    const data = { html, css };
+    templateCache.set(folder, data);
+    return { success: true, data };
+  } catch (error) {
+    console.error(`[ReporteInfracciones] Error leyendo plantilla ${folder}:`, error);
+    return { success: false, error: `No se pudo cargar la plantilla de ${errorLabel}.` };
+  }
+}
+
 // ─── Estado de Cuenta ─────────────────────────────────────────────────────────
 
 /**
  * Lee plantilla-estado-cuenta.html + estilos-estado-cuenta.css
- * del directorio reportes/EstadoCuenta/.
+ * del directorio reportes/EstadoCuenta/ (con caché en memoria).
  */
 export async function obtenerPlantillaEstadoCuentaAction(): Promise<PlantillaResult> {
-  try {
-    const dir = path.join(REPORTES_BASE_DIR, "EstadoCuenta");
-    const [html, css] = await Promise.all([
-      readFile(path.join(dir, "plantilla-estado-cuenta.html"), "utf8"),
-      readFile(path.join(dir, "estilos-estado-cuenta.css"), "utf8"),
-    ]);
-    return { success: true, data: { html, css } };
-  } catch (error) {
-    console.error("[ReporteInfracciones] Error leyendo plantilla EstadoCuenta:", error);
-    return { success: false, error: "No se pudo cargar la plantilla de Estado de Cuenta." };
-  }
+  return loadTemplateCached(
+    "EstadoCuenta",
+    "plantilla-estado-cuenta.html",
+    "estilos-estado-cuenta.css",
+    "Estado de Cuenta",
+  );
 }
 
 // ─── Certificado No Adeudo ────────────────────────────────────────────────────

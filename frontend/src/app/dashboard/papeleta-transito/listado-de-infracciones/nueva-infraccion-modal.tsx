@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition, useRef } from "react";
+import { useState, useEffect, useTransition, useRef, useCallback } from "react";
 import { X, Save, Loader2, Search, ChevronLeft, ChevronRight, Pencil } from "lucide-react";
 import {
   nuevaInfraccionAction,
@@ -17,6 +17,7 @@ import {
   obtenerCombosPlacaAction,
   grabarPlacaAction,
 } from "@/actions/papeleta-transito/acciones-infraccion";
+import { usePageCache } from "@/presentation/hooks/use-page-cache";
 
 // ── Types ─────────────────────────────────────────────────
 
@@ -35,6 +36,14 @@ type LookupPanel = "propietario" | "conductor" | "placa" | "policia" | "lugar" |
 interface PagedResult<T> {
   total: number;
   rows: T[];
+}
+
+interface ConductorRow {
+  idconduc: string;
+  conductor: string;
+  docu: string;
+  licencia: string;
+  direccion: string;
 }
 
 // ── Lookup Panel Component ────────────────────────────────
@@ -163,9 +172,38 @@ export default function NuevaInfraccionModal({ isOpen, onClose, onSuccess, editD
 
   const [condBusq, setCondBusq] = useState("");
   const [condDni, setCondDni] = useState("");
-  const [condResult, setCondResult] = useState<PagedResult<any> | null>(null);
   const [condPage, setCondPage] = useState(1);
-  const [condLoading, setCondLoading] = useState(false);
+
+  // Filtros vigentes para el fetch cacheado por página (se leen vía ref, no en render)
+  const condFiltersRef = useRef({ conductor: "", dni: "" });
+
+  const condFetch = useCallback(
+    async (pageNum: number) => {
+      const res = await consultaConductorAction({
+        conductor: condFiltersRef.current.conductor,
+        dni: condFiltersRef.current.dni,
+        page: pageNum,
+        limit: 10,
+      });
+      if (!res.success || !res.data) {
+        throw new Error(res.error ?? "Error al cargar conductor");
+      }
+      const result = res.data as PagedResult<ConductorRow>;
+      return {
+        success: true as const,
+        data: result.rows,
+        total: result.total,
+        totalPages: Math.ceil(result.total / 10),
+      };
+    },
+    [],
+  );
+
+  const condCache = usePageCache<ConductorRow>({ fetchFn: condFetch, prefetchDelta: 1 });
+  const condLoading = condCache.loading;
+  const condResult = condCache.current
+    ? { rows: condCache.current.data, total: condCache.current.total }
+    : null;
 
   const [placaBusq, setPlacaBusq] = useState("");
   const [placaResult, setPlacaResult] = useState<PagedResult<any> | null>(null);
@@ -381,11 +419,18 @@ export default function NuevaInfraccionModal({ isOpen, onClose, onSuccess, editD
   }
 
   async function searchConductor(page = 1) {
-    setCondLoading(true);
+    const next = { conductor: condBusq, dni: condDni };
+    const changed =
+      next.conductor !== condFiltersRef.current.conductor ||
+      next.dni !== condFiltersRef.current.dni;
+    condFiltersRef.current = next;
+    if (changed) condCache.clearCache(); // filtros cambiados: invalidar caché
     setCondPage(page);
-    const res = await consultaConductorAction({ conductor: condBusq, dni: condDni, page, limit: 10 });
-    if (res.success && res.data) setCondResult(res.data as PagedResult<any>);
-    setCondLoading(false);
+    try {
+      await condCache.loadPage(page);
+    } catch {
+      // Mantiene comportamiento previo: error silencioso en el panel
+    }
   }
 
   async function searchPlaca(page = 1) {
@@ -502,6 +547,7 @@ export default function NuevaInfraccionModal({ isOpen, onClose, onSuccess, editD
     setNewCondLoading(false);
     if (res.success) {
       setShowNuevoConductor(false);
+      condCache.clearCache(); // nuevo registro: invalidar caché
       searchConductor(1);
     } else {
       alert((res as any).error ?? (res as any).message ?? "Error al grabar el conductor");
@@ -711,7 +757,9 @@ export default function NuevaInfraccionModal({ isOpen, onClose, onSuccess, editD
         onSuccess();
         onClose();
       } else {
-        setError((result as any).error ?? (result as any).message ?? "Error al registrar");
+        const rawMsg = (result as any).error ?? (result as any).message ?? "Error al registrar";
+        const isDuplicate = String(rawMsg).toUpperCase().includes("YA EXISTE");
+        setError(isDuplicate ? `Revise el número de papeleta: ${rawMsg}` : rawMsg);
       }
     });
   }
@@ -721,14 +769,13 @@ export default function NuevaInfraccionModal({ isOpen, onClose, onSuccess, editD
   return (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 backdrop-blur-xs p-2"
-      onClick={(e) => { if (e.target === e.currentTarget && !loading) onClose(); }}
     >
       <div className="relative w-full max-w-4xl rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col text-[11px]">
 
         {/* Modal Header Moderno */}
         <div className="flex items-center justify-between bg-gradient-to-r from-sat-navy via-[#1b2b4a] to-slate-800 px-4 py-2 shrink-0">
           <span className="text-xs font-semibold text-white tracking-tight">
-            {readOnly ? "11Visualizar Infracción" : editData ? "11Modificar Infracción" : "Nueva Infracción"}
+            {readOnly ? "Visualizar Infracción" : editData ? "Modificar Infracción" : "Nueva Infracción"}
           </span>
           {!loading && (
             <button type="button" onClick={onClose} className="rounded-md p-1 text-white/60 hover:bg-white/10 hover:text-white transition">

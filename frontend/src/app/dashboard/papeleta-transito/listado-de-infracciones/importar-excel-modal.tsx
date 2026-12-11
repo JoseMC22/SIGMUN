@@ -79,10 +79,34 @@ export default function ImportarExcelModal({ isOpen, onClose, onSuccess }: Props
     const firstLine = lines[0];
     const hasHeader =
       firstLine.toLowerCase().includes("placa") || firstLine.toLowerCase().includes("conductor");
+    const parseCsvLine = (line: string): string[] => {
+      const cols: string[] = [];
+      let cur = "";
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === "," && !inQuotes) {
+          cols.push(cur.trim());
+          cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      cols.push(cur.trim());
+      return cols;
+    };
+
     const dataLines = hasHeader ? lines.slice(1) : lines;
     return dataLines
       .map((line) => {
-        const cols = line.split(",").map((c) => c.trim());
+        const cols = parseCsvLine(line);
         return {
           id: cols[0] ?? "",
           licencia: cols[1] ?? "",
@@ -423,6 +447,23 @@ export default function ImportarExcelModal({ isOpen, onClose, onSuccess }: Props
               )}
               Cargar Excel
             </button>
+
+            {/* Importar a SQL */}
+            {gridSource === "file" && grid.length > 0 && (
+              <button
+                type="button"
+                onClick={handleImport}
+                disabled={loadingImport || loadingDb}
+                className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs"
+              >
+                {loadingImport ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <Upload size={13} />
+                )}
+                Importar a SQL
+              </button>
+            )}
 
             {/* Exportar */}
             <button
