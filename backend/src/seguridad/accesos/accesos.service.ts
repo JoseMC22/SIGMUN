@@ -1,11 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
+import { MenuService } from '../../menu/menu.service';
 import { SearchAccesoDto } from './dto/search-acceso.dto';
 import { SaveAccesoDto } from './dto/save-acceso.dto';
 import {
   AccesoRow,
   PaginatedResponse,
   MenuOption,
+  SpAccesoRow,
+  SpAccesoTotal,
 } from './dto/accesos.types';
 
 // ── Pure pagination helper ──
@@ -20,14 +23,17 @@ export function calculatePaginationParams(page: number, pageSize: number) {
 
 @Injectable()
 export class AccesosService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly menuService: MenuService,
+  ) {}
 
   async search(dto: SearchAccesoDto): Promise<PaginatedResponse<AccesoRow>> {
     const { id_acceso, nombre, orden, menu, pantalla, page, pageSize } = dto;
     const { inicio, final } = calculatePaginationParams(page, pageSize);
 
     // Total count (@busc='6' — solo filtros, sin paginación)
-    const totalResult = await this.db.executeProcedure<any>(
+    const totalResult = await this.db.executeProcedure<SpAccesoTotal>(
       '[Acceso].[SP_MAcceso]',
       {
         busc: 6,
@@ -39,10 +45,10 @@ export class AccesosService {
       },
     );
     const totalRow = totalResult.recordset[0];
-    const total = totalRow ? (Object.values(totalRow)[0] as number) : 0;
+    const total = totalRow?.total ?? 0;
 
     // Paginated rows (@busc='5' — filtros + paginación)
-    const rowsResult = await this.db.executeProcedure<any>(
+    const rowsResult = await this.db.executeProcedure<SpAccesoRow>(
       '[Acceso].[SP_MAcceso]',
       {
         busc: 5,
@@ -56,7 +62,7 @@ export class AccesosService {
       },
     );
 
-    const data: AccesoRow[] = rowsResult.recordset.map((row: any) => ({
+    const data: AccesoRow[] = rowsResult.recordset.map((row) => ({
       id_acceso: row.id_acceso ?? '',
       orden: row.orden ?? '',
       nombre: row.nombre ?? '',
@@ -74,11 +80,11 @@ export class AccesosService {
   // ── Menús (@busc='8') ─────────────────────────────────
 
   async getMenus(): Promise<MenuOption[]> {
-    const result = await this.db.executeProcedure<any>(
+    const result = await this.db.executeProcedure<MenuOption>(
       '[Acceso].[SP_MAcceso]',
       { busc: 8 },
     );
-    return (result.recordset || []).map((row: any) => ({
+    return (result.recordset || []).map((row) => ({
       id_acceso: row.id_acceso ?? '',
       nommenu: row.nommenu ?? '',
     }));
@@ -89,11 +95,11 @@ export class AccesosService {
   async getModulos(menuId: string): Promise<MenuOption[]> {
     if (!menuId) return [];
 
-    const result = await this.db.executeProcedure<any>(
+    const result = await this.db.executeProcedure<MenuOption>(
       '[Acceso].[SP_MAcceso]',
       { busc: 9, id_acceso: menuId },
     );
-    return (result.recordset || []).map((row: any) => ({
+    return (result.recordset || []).map((row) => ({
       id_acceso: row.id_acceso ?? '',
       nommenu: row.nommenu ?? '',
     }));
@@ -102,7 +108,7 @@ export class AccesosService {
   // ── Acceso por ID (@busc='3') ─────────────────────────
 
   async getById(id: string): Promise<AccesoRow | null> {
-    const result = await this.db.executeProcedure<any>(
+    const result = await this.db.executeProcedure<SpAccesoRow>(
       '[Acceso].[SP_MAcceso]',
       { busc: 3, id_acceso: id },
     );
@@ -124,7 +130,7 @@ export class AccesosService {
   async save(dto: SaveAccesoDto): Promise<{ id_acceso: string }> {
     // busc=1 → nuevo, busc=2 → edición (id_acceso_old con valor)
     const busc = dto.id_acceso_old ? 2 : 1;
-    const result = await this.db.executeProcedure<any>(
+    const result = await this.db.executeProcedure<SpAccesoRow>(
       '[Acceso].[SP_MAcceso]',
       {
         busc,
@@ -141,17 +147,19 @@ export class AccesosService {
       },
     );
     const row = result.recordset?.[0];
+    await this.menuService.invalidateAll();
     return { id_acceso: row?.id_acceso ?? dto.id_acceso };
   }
 
   // ── Eliminar (@busc='4') ─────────────────────────────
 
   async delete(id: string): Promise<{ id_acceso: string }> {
-    const result = await this.db.executeProcedure<any>(
+    const result = await this.db.executeProcedure<SpAccesoRow>(
       '[Acceso].[SP_MAcceso]',
       { busc: 4, id_acceso: id },
     );
     const row = result.recordset?.[0];
+    await this.menuService.invalidateAll();
     return { id_acceso: row?.id_acceso ?? id };
   }
 }

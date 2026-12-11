@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook, act } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { renderHook, act, waitFor } from "@testing-library/react";
 import { type ReactNode } from "react";
 import { AccessProvider, useAccess } from "./access-context";
 
@@ -11,6 +11,35 @@ vi.mock("./access-actions", () => ({
 import { fetchObjectPermissionsAction } from "./access-actions";
 const mockedFetchPermissions = vi.mocked(fetchObjectPermissionsAction);
 
+class MockEventSource {
+  static instances: MockEventSource[] = [];
+  listeners: Record<string, Array<(event: MessageEvent) => void>> = {};
+  close = vi.fn();
+
+  constructor(
+    public readonly url: string,
+    public readonly init?: EventSourceInit,
+  ) {
+    MockEventSource.instances.push(this);
+  }
+
+  addEventListener(type: string, listener: (event: MessageEvent) => void) {
+    (this.listeners[type] ??= []).push(listener);
+  }
+
+  removeEventListener(type: string, listener: (event: MessageEvent) => void) {
+    this.listeners[type] = (this.listeners[type] ?? []).filter(
+      (registered) => registered !== listener,
+    );
+  }
+
+  emit(type: string) {
+    for (const listener of this.listeners[type] ?? []) {
+      listener(new MessageEvent(type));
+    }
+  }
+}
+
 function createWrapper() {
   return function Wrapper({ children }: { children: ReactNode }) {
     return <AccessProvider>{children}</AccessProvider>;
@@ -20,14 +49,24 @@ function createWrapper() {
 describe("AccessContext", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
+    MockEventSource.instances = [];
+    vi.stubGlobal(
+      "EventSource",
+      MockEventSource as unknown as typeof EventSource,
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   describe("initial state", () => {
-    it("starts with loading=true and empty permissions", () => {
+    it("starts with loading=false and empty permissions", () => {
       const wrapper = createWrapper();
       const { result } = renderHook(() => useAccess(), { wrapper });
 
-      expect(result.current.loading).toBe(true);
+      expect(result.current.loading).toBe(false);
       expect(result.current.permissions.size).toBe(0);
     });
 
@@ -183,6 +222,69 @@ describe("AccessContext", () => {
       });
 
       expect(result.current.permissions.size).toBe(0);
+    });
+  });
+
+  describe("live access events", () => {
+    it("opens an SSE connection to the object-access events endpoint", () => {
+      const wrapper = createWrapper();
+      renderHook(() => useAccess(), { wrapper });
+
+      expect(MockEventSource.instances).toHaveLength(1);
+      expect(MockEventSource.instances[0].url).toContain(
+        "/seguridad/object-access/events",
+      );
+      expect(MockEventSource.instances[0].init).toEqual({
+        withCredentials: true,
+      });
+    });
+
+    it("increments accessVersion when the backend invalidates access", () => {
+      const wrapper = createWrapper();
+      const { result } = renderHook(() => useAccess(), { wrapper });
+
+      expect(result.current.accessVersion).toBe(0);
+
+      act(() => {
+        MockEventSource.instances[0].emit("access:invalidated");
+      });
+
+      expect(result.current.accessVersion).toBe(1);
+    });
+
+    it("reloads the last loaded permissions after an invalidation", async () => {
+      mockedFetchPermissions.mockResolvedValue({
+        success: true,
+        data: [{ id_objeto: "btnGuardar", bacceso: 1 }],
+      });
+
+      const wrapper = createWrapper();
+      const { result } = renderHook(() => useAccess(), { wrapper });
+
+      await act(async () => {
+        await result.current.loadPermissions("42");
+      });
+      expect(mockedFetchPermissions).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        MockEventSource.instances[0].emit("access:invalidated");
+      });
+
+      await waitFor(() => {
+        expect(mockedFetchPermissions).toHaveBeenCalledTimes(2);
+      });
+      expect(mockedFetchPermissions).toHaveBeenLastCalledWith("42");
+      expect(result.current.permissions.get("btnGuardar")).toBe(true);
+    });
+
+    it("closes the SSE connection on unmount", () => {
+      const wrapper = createWrapper();
+      const { unmount } = renderHook(() => useAccess(), { wrapper });
+
+      const source = MockEventSource.instances[0];
+      unmount();
+
+      expect(source.close).toHaveBeenCalled();
     });
   });
 });

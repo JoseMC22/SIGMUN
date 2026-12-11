@@ -1,9 +1,15 @@
-import { Injectable, Logger, InternalServerErrorException, Inject } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  InternalServerErrorException,
+  Inject,
+} from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Cache } from 'cache-manager';
 import Redis from 'ioredis';
 import { DatabaseService } from '../../database/database.service';
 import { ObjectPermission, SpObjectAccessRow } from './dto/object-access.types';
+import { ObjectAccessSubscriber } from './object-access.subscriber';
 
 const OBJECT_ACCESS_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
@@ -15,6 +21,7 @@ export class ObjectAccessService {
     private readonly db: DatabaseService,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
     @Inject('REDIS_PUB_CLIENT') private readonly redisPub: Redis | null,
+    private readonly subscriber: ObjectAccessSubscriber,
   ) {}
 
   async getPermissions(
@@ -35,7 +42,7 @@ export class ObjectAccessService {
       const permissions: ObjectPermission[] = (result.recordset ?? []).map(
         (row) => ({
           id_objeto: row.id_objeto,
-          bacceso: (row.bacceso ? 1 : 0) as 0 | 1,
+          bacceso: row.bacceso ? 1 : 0,
         }),
       );
 
@@ -47,7 +54,7 @@ export class ObjectAccessService {
       return permissions;
     } catch (error) {
       this.logger.error(
-        `Error fetching object permissions for ${username}, id_acceso=${id_acceso}`,
+        `Error fetching object permissions for id_acceso=${id_acceso}`,
         error,
       );
       throw new InternalServerErrorException(
@@ -76,10 +83,7 @@ export class ObjectAccessService {
           }
         }
       } catch (err) {
-        this.logger.warn(
-          `Failed to delete cache key ${cacheKey}`,
-          err,
-        );
+        this.logger.warn('Failed to delete access cache key', err);
       }
 
       const channel = `access:changed:${username}`;
@@ -88,11 +92,12 @@ export class ObjectAccessService {
         try {
           await this.redisPub.publish(channel, payload);
         } catch (err) {
-          this.logger.error(
-            `Failed to publish to ${channel}`,
-            err,
-          );
+          this.logger.error('Failed to publish access invalidation', err);
+          this.subscriber.notifyLocal(username, id_acceso);
         }
+      } else {
+        // Sin Redis no hay bus de eventos: notificamos en proceso.
+        this.subscriber.notifyLocal(username, id_acceso);
       }
     }
   }
@@ -119,11 +124,14 @@ export class ObjectAccessService {
     for (const perm of permissions) {
       const flatKey = `access:object:${username}:${perm.id_objeto}`;
       try {
-        await this.cacheManager.set(flatKey, perm.bacceso, OBJECT_ACCESS_TTL_MS);
+        await this.cacheManager.set(
+          flatKey,
+          perm.bacceso,
+          OBJECT_ACCESS_TTL_MS,
+        );
       } catch (err) {
         this.logger.warn(`Failed to write flat key ${flatKey}`, err);
       }
     }
   }
-
 }
