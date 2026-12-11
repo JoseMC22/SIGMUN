@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -63,7 +63,7 @@ function getModuleIcon(title: string) {
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { loadPermissions } = useAccess();
+  const { loadPermissions, accessVersion } = useAccess();
   const [modules, setModules] = useState<ModuleData[]>([]);
   const [openModules, setOpenModules] = useState<string[]>([]);
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -71,16 +71,63 @@ export function Sidebar() {
   const [loadingModules, setLoadingModules] = useState(true);
   const [loadingSubmenus, setLoadingSubmenus] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
+  const openModulesRef = useRef<string[]>([]);
 
   useEffect(() => {
+    openModulesRef.current = openModules;
+  }, [openModules]);
+
+  useEffect(() => {
+    let cancelled = false;
+
     fetchModulesAction()
       .then((data) => {
+        if (cancelled) return;
         setModules(data);
         setError(null);
       })
-      .catch(() => setError("Error al cargar el menú"))
-      .finally(() => setLoadingModules(false));
+      .catch(() => {
+        if (!cancelled) setError("Error al cargar el menú");
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingModules(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  // Refresca el menú cuando el backend notifica un cambio de accesos.
+  useEffect(() => {
+    if (accessVersion === 0) return;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const data = await fetchModulesAction();
+        if (cancelled) return;
+        setModules(data);
+        setError(null);
+
+        const openIds = openModulesRef.current;
+        const entries = await Promise.all(
+          openIds.map(
+            async (id) => [id, await fetchSubmenusAction(id)] as const,
+          ),
+        );
+        if (!cancelled) {
+          setSubmenusCache(Object.fromEntries(entries));
+        }
+      } catch {
+        if (!cancelled) setError("Error al cargar el menú");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessVersion]);
 
   const toggleModule = useCallback(
     async (moduleId: string) => {
