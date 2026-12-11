@@ -18,6 +18,8 @@ interface Props {
   onClose: () => void;
   onSaved: () => void;
   accesoId?: string | null;
+  /** Tipo de la fila editada: la PK es (id_acceso, orden). */
+  accesoOrden?: string | null;
 }
 
 // ── Form state ────────────────────────────────────────────
@@ -26,6 +28,7 @@ interface FormState {
   id_acceso: string;
   id_acceso_old: string;
   orden: string;
+  orden_old: string;
   menu: string;
   pantalla: string;
   nombre: string;
@@ -39,6 +42,7 @@ const EMPTY_FORM: FormState = {
   id_acceso: "",
   id_acceso_old: "",
   orden: "",
+  orden_old: "",
   menu: "",
   pantalla: "",
   nombre: "",
@@ -55,6 +59,7 @@ export default function AccesoEditModal({
   onClose,
   onSaved,
   accesoId,
+  accesoOrden,
 }: Props) {
   const isEdit = !!accesoId;
 
@@ -104,7 +109,7 @@ export default function AccesoEditModal({
 
     setLoading(true);
     setError(null);
-    fetchAccesoAction(accesoId).then((res) => {
+    fetchAccesoAction(accesoId, accesoOrden ?? "").then((res) => {
       if (res.success) {
         const id = res.data.id_acceso;
         // Derivación tipo PHP: menu = substr(id,0,2)+'.00.00', pantalla = substr(id,0,5)+'.00'
@@ -114,6 +119,7 @@ export default function AccesoEditModal({
           id_acceso: id,
           id_acceso_old: id,
           orden: res.data.orden,
+          orden_old: res.data.orden,
           menu,
           pantalla,
           nombre: res.data.nombre,
@@ -140,8 +146,7 @@ export default function AccesoEditModal({
       }
       setLoading(false);
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, accesoId]);
+  }, [isOpen, accesoId, accesoOrden]);
 
   // ── Cascada Menú → Módulo ──────────────────────────────
 
@@ -189,6 +194,7 @@ export default function AccesoEditModal({
       id_acceso: form.id_acceso,
       id_acceso_old: isEdit ? form.id_acceso_old : "",
       orden: form.orden,
+      orden_old: isEdit ? form.orden_old : "",
       menu: form.menu,
       pantalla: form.pantalla,
       nombre: form.nombre,
