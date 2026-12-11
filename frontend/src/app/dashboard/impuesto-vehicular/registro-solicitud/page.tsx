@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Search,
   Pencil,
@@ -16,6 +16,7 @@ import {
   FileText,
 } from "lucide-react";
 import { searchContribuyentesAction, deleteContribuyenteAction } from "@/actions/registro-solicitud";
+import { usePageCache } from "@/presentation/hooks/use-page-cache";
 import RegistroSolicitudEditModal from "./registro-solicitud-edit-modal";
 import ConfirmDialog from "@/components/confirm-dialog";
 import SolicitudesListModal from "./solicitudes-list-modal";
@@ -113,12 +114,8 @@ export default function RegistroSolicitudPage() {
     sublote: "",
   });
 
-  const [data, setData] = useState<ContribuyenteRow[]>([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(15);
-  const [totalPages, setTotalPages] = useState(0);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -131,6 +128,33 @@ export default function RegistroSolicitudPage() {
   const [solicitudesModalOpen, setSolicitudesModalOpen] = useState(false);
   const [solicitudesCodigo, setSolicitudesCodigo] = useState('');
   const [solicitudesNombre, setSolicitudesNombre] = useState('');
+
+  // Mantiene los filtros actuales disponibles para el fetch estable (cacheados por página).
+  // Se sincroniza en handleFilterChange (no durante el render).
+  const filtersRef = useRef(filters);
+
+  const cachedFetch = useCallback(
+    async (pageNum: number) => {
+      const activeFilters: Record<string, string> = {};
+      Object.entries(filtersRef.current).forEach(([key, value]) => {
+        if (value) activeFilters[key] = value;
+      });
+      const result = await searchContribuyentesAction(activeFilters, pageNum, pageSize);
+      if (!result.success) throw new Error(result.error);
+      return result;
+    },
+    [pageSize],
+  );
+
+  const pageCache = usePageCache<ContribuyenteRow>({
+    fetchFn: cachedFetch,
+    prefetchDelta: 1,
+  });
+
+  const data = pageCache.current?.data ?? [];
+  const total = pageCache.total;
+  const totalPages = pageCache.totalPages;
+  const loading = pageCache.loading;
 
   const openSolicitudesModal = (codigo: string, nombre: string) => {
     setSolicitudesCodigo(codigo);
@@ -172,6 +196,7 @@ export default function RegistroSolicitudPage() {
     cancelDelete();
 
     if (res.success) {
+      pageCache.clearCache(); // datos mutados: invalidar caché
       executeSearch(page);
     } else {
       alert(`Error al eliminar: ${res.error}`);
@@ -180,33 +205,17 @@ export default function RegistroSolicitudPage() {
 
   const executeSearch = useCallback(
     async (pageNum: number) => {
-      setLoading(true);
       setError(null);
+      setPage(pageNum);
       try {
-        const activeFilters: Record<string, any> = {};
-        Object.entries(filters).forEach(([key, value]) => {
-          if (value) activeFilters[key] = value;
-        });
-
-        const result = await searchContribuyentesAction(activeFilters, pageNum, pageSize);
-        if (result.success) {
-          setData(result.data);
-          setTotal(result.total);
-          setPage(result.page);
-          setTotalPages(result.totalPages);
-        } else {
-          setError(result.error);
-          setData([]);
-        }
-      } catch {
-        setError("Error de conexión");
-        setData([]);
+        await pageCache.loadPage(pageNum);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Error de conexión");
       } finally {
-        setLoading(false);
         setInitialLoading(false);
       }
     },
-    [filters, pageSize],
+    [pageCache],
   );
 
   useEffect(() => {
@@ -216,7 +225,7 @@ export default function RegistroSolicitudPage() {
   const handleFilterChange = (field: string, value: string) => {
     setFilters((prev) => {
       if (field === "tipo_busqueda") {
-        return {
+        const reset = {
           tipo_busqueda: value,
           codigo: "",
           nombres: "",
@@ -235,13 +244,18 @@ export default function RegistroSolicitudPage() {
           lte: "",
           sublote: "",
         };
+        filtersRef.current = reset; // sincronizar antes del próximo fetch
+        return reset;
       }
-      return { ...prev, [field]: value };
+      const next = { ...prev, [field]: value };
+      filtersRef.current = next; // sincronizar antes del próximo fetch
+      return next;
     });
   };
 
   const handleSearch = () => {
     setPage(1);
+    pageCache.clearCache(); // filtros cambiados: invalidar caché
     executeSearch(1);
   };
 

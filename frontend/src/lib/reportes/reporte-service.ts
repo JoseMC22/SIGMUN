@@ -1,5 +1,4 @@
-import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
+import type { jsPDF as JsPdfType } from "jspdf";
 
 // ─── Escapado de HTML (seguridad al llenar plantillas) ───────────
 
@@ -56,8 +55,14 @@ export interface ReportePdfConfig {
 
 /**
  * Genera un PDF A4 con título, datos del encabezado y tabla (jspdf + autotable).
+ * Carga las librerías dinámicamente para no inflar el bundle inicial.
  */
-export function generarPdf(config: ReportePdfConfig): jsPDF {
+export async function generarPdf(config: ReportePdfConfig): Promise<JsPdfType> {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+
   const doc = new jsPDF({
     orientation: config.orientacion ?? "landscape",
     unit: "mm",
@@ -90,7 +95,7 @@ export function generarPdf(config: ReportePdfConfig): jsPDF {
 }
 
 /** Dispara la descarga del PDF en el navegador. */
-export function descargarPdf(doc: jsPDF, filename: string): void {
+export function descargarPdf(doc: JsPdfType, filename: string): void {
   doc.save(filename);
 }
 
@@ -124,18 +129,15 @@ export async function descargarPdfDesdeHtml(
       return;
     }
 
-    docFrame.open();
-    docFrame.write(html);
-    docFrame.close();
-
-    // Espera a que carguen fuentes e imágenes antes de imprimir
-    iframe.onload = () => {
+    let printed = false;
+    const triggerPrint = () => {
+      if (printed) return;
+      printed = true;
       setTimeout(() => {
         try {
           iframe.contentWindow?.focus();
           iframe.contentWindow?.print();
         } finally {
-          // Limpia el iframe después de que el diálogo cierra
           setTimeout(() => {
             iframe.remove();
             resolve();
@@ -143,6 +145,18 @@ export async function descargarPdfDesdeHtml(
         }
       }, 300);
     };
+
+    // Registrar onload antes de escribir para evitar que dispare antes en Chromium/WebKit
+    iframe.onload = triggerPrint;
+
+    docFrame.open();
+    docFrame.write(html);
+    docFrame.close();
+
+    // Fallback si el navegador ya completó el documento síncronamente
+    if (docFrame.readyState === "complete") {
+      triggerPrint();
+    }
   });
 }
 

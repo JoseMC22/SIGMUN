@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import dynamic from "next/dynamic";
 import {
   Search,
   ChevronLeft,
@@ -27,7 +28,7 @@ import {
   History,
   DollarSign,
 } from "lucide-react";
-import { checkSessionAction } from "@/actions/auth/auth";
+import { getStoredUser } from "@/lib/api";
 import { searchInfraccionesAction, obtenerDatosReporteEstadoCuentaAction, obtenerDatosReporteResolucionSancionAction } from "@/actions/papeleta-transito/listado-de-infracciones";
 import { gravamenSinPlacaAction, imprimirRecordPendienteAction, verFraccionamientoAction, generarLiquidacionAction, eliminarPapeletaAction, cargarDetalleInfraccionAction, listarCostasAction } from "@/actions/papeleta-transito/acciones-infraccion";
 import { obtenerPlantillaEstadoCuentaAction, obtenerPlantillaResolucionSancionAction, obtenerPlantillaRecordAction } from "@/actions/papeleta-transito/reportes-infracciones";
@@ -35,19 +36,18 @@ import { construirHtmlReporteEstadoCuenta, construirConfigPdfEstadoCuenta } from
 import { construirHtmlReporteResolucion, construirConfigPdfResolucion } from "./reportes/ResolucionSancion/reporte-resolucion";
 import { construirHtmlReporteRecord, construirConfigPdfRecord } from "./reportes/RecordPendiente/reporte-record";
 import type { ReportePdfConfig } from "@/lib/reportes/reporte-service";
-import ReporteViewerModal from "@/components/reportes/reporte-viewer-modal";
-import NuevaInfraccionModal from "./nueva-infraccion-modal";
-import FraccionarPapeletaModal from "./fraccionar-papeleta-modal";
-import VerFraccionamientoModal from "./ver-fraccionamiento-modal";
-import ImportarExcelModal from "./importar-excel-modal";
-import DetalleInfraccionModal from "./detalle-infraccion-modal";
-import ResolucionSancionModal from "./resolucion-sancion-modal";
-import CambioEstadoModal from "./cambio-estado-modal";
-import CertGravamenModal from "./cert-gravamen-modal";
-import CertGravamenSinPlacaModal from "./cert-gravamen-sin-placa-modal";
-import EnvioCoactivoModal from "./envio-coactivo-modal";
-import HistorialModificacionesModal from "./historial-modificaciones-modal";
-import CostasInfraccionModal from "./costas-infraccion-modal";
+const ReporteViewerModal = dynamic(() => import("@/components/reportes/reporte-viewer-modal"), { ssr: false });
+const NuevaInfraccionModal = dynamic(() => import("./nueva-infraccion-modal"), { ssr: false });
+const FraccionarPapeletaModal = dynamic(() => import("./fraccionar-papeleta-modal"), { ssr: false });
+const VerFraccionamientoModal = dynamic(() => import("./ver-fraccionamiento-modal"), { ssr: false });
+const ImportarExcelModal = dynamic(() => import("./importar-excel-modal"), { ssr: false });
+const ResolucionSancionModal = dynamic(() => import("./resolucion-sancion-modal"), { ssr: false });
+const CambioEstadoModal = dynamic(() => import("./cambio-estado-modal"), { ssr: false });
+const CertGravamenModal = dynamic(() => import("./cert-gravamen-modal"), { ssr: false });
+const CertGravamenSinPlacaModal = dynamic(() => import("./cert-gravamen-sin-placa-modal"), { ssr: false });
+const EnvioCoactivoModal = dynamic(() => import("./envio-coactivo-modal"), { ssr: false });
+const HistorialModificacionesModal = dynamic(() => import("./historial-modificaciones-modal"), { ssr: false });
+const CostasInfraccionModal = dynamic(() => import("./costas-infraccion-modal"), { ssr: false });
 
 // ─── Types ────────────────────────────────────────────────
 
@@ -158,7 +158,7 @@ export default function ListadoDeInfraccionesPage() {
   const [data, setData] = useState<InfraccionRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [pageSize] = useState(15);
+  const [pageSize] = useState(20);
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -168,12 +168,11 @@ export default function ListadoDeInfraccionesPage() {
   const [usuarioLogueado, setUsuarioLogueado] = useState<string>("SISTEMA");
 
   useEffect(() => {
-    checkSessionAction().then((res) => {
-      if (res.authenticated && res.user) {
-        const nombreUsr = res.user.usuario || res.user.username || res.user.nombre || "SISTEMA";
-        setUsuarioLogueado(nombreUsr);
-      }
-    });
+    const user = getStoredUser() as Record<string, string> | null;
+    if (user) {
+      const nombreUsr = user.username || user.name || user.usuario || user.nombre || "SISTEMA";
+      setUsuarioLogueado(nombreUsr);
+    }
   }, []);
   const [showNuevaInfraccion, setShowNuevaInfraccion] = useState(false);
   const [showFraccionar, setShowFraccionar] = useState(false);
@@ -204,12 +203,18 @@ export default function ListadoDeInfraccionesPage() {
     setReportePdf(null);
   };
 
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
+  const searchSeqRef = useRef(0);
+
   const executeSearch = useCallback(
     async (pageNum: number, filtersOverride?: typeof filters) => {
+      const seq = ++searchSeqRef.current;
       setLoading(true);
       setError(null);
       try {
-        const result = await searchInfraccionesAction(filtersOverride ?? filters, pageNum, pageSize);
+        const result = await searchInfraccionesAction(filtersOverride ?? filtersRef.current, pageNum, pageSize);
+        if (seq !== searchSeqRef.current) return;
         if (result.success) {
           setData(result.data);
           setTotal(result.total);
@@ -220,14 +225,17 @@ export default function ListadoDeInfraccionesPage() {
           setData([]);
         }
       } catch {
+        if (seq !== searchSeqRef.current) return;
         setError("Error de conexión");
         setData([]);
       } finally {
-        setLoading(false);
-        setInitialLoading(false);
+        if (seq === searchSeqRef.current) {
+          setLoading(false);
+          setInitialLoading(false);
+        }
       }
     },
-    [filters, pageSize],
+    [pageSize],
   );
 
   useEffect(() => {
@@ -628,41 +636,30 @@ export default function ListadoDeInfraccionesPage() {
         infracClean = `${parts[0]}-${parts[1]}-${parts[2].padStart(6, "0")}`;
       }
 
-      const [plantilla, datosRes, costasRes] = await Promise.all([
-        obtenerPlantillaEstadoCuentaAction(),
+      const plantilla = await obtenerPlantillaEstadoCuentaAction();
+      if (!plantilla.success) { alert(`Error al cargar plantilla: ${plantilla.error}`); return; }
+
+      const [datosRes, costasRes] = await Promise.all([
         obtenerDatosReporteEstadoCuentaAction({
           ninfrac: infracClean || row.id,
           codigo: codigoClean,
           placa: row.placa,
           conductor: row.conductor,
+          usuario: usuarioLogueado,
+          idrecibo: row.idRecibo?.trim() ?? "",
+          generarLiquidacion: true,
         }),
         listarCostasAction(codigoClean, ""),
       ]);
-      if (!plantilla.success) { alert(`Error al cargar plantilla: ${plantilla.error}`); return; }
       if (!datosRes.success) { alert(`Error al obtener datos: ${datosRes.error}`); return; }
 
-      let nroLiq = "";
-      try {
-        const resLiq = await generarLiquidacionAction({
-          codigo: codigoClean,
-          infraccion: infracClean,
-          usuario: usuarioLogueado,
-          idrecibo: row.idRecibo?.trim() ?? "",
-        });
-        if (resLiq.success && resLiq.nliqui) {
-          nroLiq = resLiq.nliqui;
-        }
-      } catch {}
+      const nroLiq = datosRes.nliqui ?? "";
 
       const listaCostas = costasRes?.success && Array.isArray(costasRes.data) ? costasRes.data : [];
-      const papTag = (row.codigoInfraccion || "").trim().toUpperCase();
-      const costasDeEstaPapeleta = papTag
-        ? listaCostas.filter((c: any) => (c.observacion || "").toUpperCase().includes(`[PAP:${papTag}]`))
-        : [];
-      const totalCostas = costasDeEstaPapeleta.reduce((sum: number, c: any) => sum + (parseFloat(c.monto) || 0), 0);
+      const totalCostas = listaCostas.reduce((sum: number, c: any) => sum + (parseFloat(c.monto) || 0), 0);
 
       const rows: any[] = Array.isArray(datosRes.data) ? datosRes.data : [];
-      const items = rows.map((r: any) => {
+      const items = rows.map((r: any, idx: number) => {
         const isArr = Array.isArray(r);
         // Si viene como array (PHP style) o como objeto (mssql name mapping):
         // row[8]=imp_insol, row[10]=imp_reaj, row[12]=total, row[7]=anno, etc.
@@ -676,7 +673,7 @@ export default function ListadoDeInfraccionesPage() {
         const rawReaj = isArr ? (parseFloat(r[10] ?? 0) || 0) : (parseFloat(r.imp_reaj ?? 0) || 0);
         const desc = Math.abs(rawReaj);
         const baseSaldo = isArr ? (parseFloat(r[12] ?? 0) || 0) : (parseFloat(r.total ?? r.saldo ?? 0) || (valInsol - desc));
-        const sald = baseSaldo + totalCostas;
+        const rowCostas = idx === 0 ? totalCostas : 0;
 
         return {
           numPapeleta,
@@ -689,8 +686,8 @@ export default function ListadoDeInfraccionesPage() {
           descuento: desc,
           insoluto: valInsol,
           reincidencia: 0,
-          costas: totalCostas,
-          saldoDeuda: sald,
+          costas: rowCostas,
+          saldoDeuda: baseSaldo + rowCostas,
           estado: "PENDIENTE",
         };
       });
@@ -904,44 +901,85 @@ export default function ListadoDeInfraccionesPage() {
           <td className="px-2 py-1.5">
             <StatusBadge estado={row.estado} />
           </td>
-          <td className="px-1 py-1.5">
+          <td className="px-1.5 py-1.5 whitespace-nowrap">
             <div className="flex items-center gap-1">
-              <button type="button" title="Visualizar Infracción"
+              <button
+                type="button"
+                title="Visualizar Infracción"
                 onClick={(e) => { e.stopPropagation(); setSelectedRowId(row.id); handleVisualizarInfraccion(row); }}
-                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-sat-cyan transition">
-                <Eye size={13} />
+                className="inline-flex items-center justify-center rounded-md p-1.5 text-slate-600 hover:bg-sat-cyan/10 hover:text-sat-cyan hover:shadow-xs transition"
+              >
+                <Eye size={15} />
               </button>
-              <button type="button" title="Modificar Infracción"
+
+              <button
+                type="button"
+                title={row.edt === "N" ? "Infracción no editable" : "Modificar Infracción"}
                 onClick={(e) => { e.stopPropagation(); setSelectedRowId(row.id); handleModificarInfraccion(row); }}
-                className={`rounded p-1 transition ${row.edt === "N" ? "text-slate-300 cursor-not-allowed" : "text-slate-400 hover:bg-slate-100 hover:text-sat-cyan"}`}>
-                <Pencil size={13} />
+                disabled={row.edt === "N"}
+                className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
+                  row.edt === "N"
+                    ? "text-slate-300 opacity-40 cursor-not-allowed"
+                    : "text-amber-600 hover:bg-amber-50 hover:text-amber-700 hover:shadow-xs"
+                }`}
+              >
+                <Pencil size={15} />
               </button>
-              <button type="button" title="Historial de Modificaciones"
+
+              <button
+                type="button"
+                title="Historial de Modificaciones"
                 onClick={(e) => {
                   e.stopPropagation();
                   setSelectedRowId(row.id);
                   setHistorialTargetRow(row);
                   setShowHistorialModificaciones(true);
                 }}
-                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-sat-cyan transition">
-                <History size={13} />
+                className="inline-flex items-center justify-center rounded-md p-1.5 text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700 hover:shadow-xs transition"
+              >
+                <History size={15} />
               </button>
-              <button type="button" title="Cambio de Estado"
+
+              <button
+                type="button"
+                title={row.cmb === "N" ? "No permitido cambio de estado" : "Cambio de Estado"}
                 onClick={(e) => { e.stopPropagation(); setSelectedRowId(row.id); handleCambioEstado(row); }}
-                className={`rounded p-1 transition ${row.cmb === "N" ? "text-slate-300 cursor-not-allowed" : "text-slate-400 hover:bg-slate-100 hover:text-sat-cyan"}`}>
-                <RefreshCw size={13} />
+                disabled={row.cmb === "N"}
+                className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
+                  row.cmb === "N"
+                    ? "text-slate-300 opacity-40 cursor-not-allowed"
+                    : "text-blue-600 hover:bg-blue-50 hover:text-blue-700 hover:shadow-xs"
+                }`}
+              >
+                <RefreshCw size={15} />
               </button>
-              <button type="button" title="Certificado/Gravamen"
+
+              <button
+                type="button"
+                title="Certificado / Gravamen"
                 onClick={(e) => { e.stopPropagation(); setSelectedRowId(row.id); handleCertGravamen(row); }}
-                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-sat-cyan transition">
-                <BookOpen size={13} />
+                className="inline-flex items-center justify-center rounded-md p-1.5 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 hover:shadow-xs transition"
+              >
+                <BookOpen size={15} />
               </button>
-              <button type="button" title="Imprimir Estado de Cuenta"
+
+              <button
+                type="button"
+                title={row.imp === "N" ? `No puede imprimir una infracción ${row.estado}` : "Imprimir Estado de Cuenta"}
                 onClick={(e) => { e.stopPropagation(); setSelectedRowId(row.id); handleImprimirEstadoCuenta(row); }}
-                className={`rounded p-1 transition ${row.imp === "N" ? "text-slate-300 cursor-not-allowed" : "text-slate-400 hover:bg-slate-100 hover:text-sat-cyan"}`}>
-                <Receipt size={13} />
+                disabled={row.imp === "N"}
+                className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
+                  row.imp === "N"
+                    ? "text-slate-300 opacity-40 cursor-not-allowed"
+                    : "text-sat-cyan hover:bg-sat-cyan/10 hover:text-sat-navy hover:shadow-xs"
+                }`}
+              >
+                <Printer size={15} />
               </button>
-              <button type="button" title={["COAC", "COACTIVO"].includes(row.estado?.toUpperCase() ?? "") ? "Costas" : "Solo disponible para papeletas en estado Coactivo"}
+
+              <button
+                type="button"
+                title={["COAC", "COACTIVO"].includes(row.estado?.toUpperCase() ?? "") ? "Gestionar Costas" : "Solo disponible para papeletas en estado Coactivo"}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (!["COAC", "COACTIVO"].includes(row.estado?.toUpperCase() ?? "")) {
@@ -951,8 +989,14 @@ export default function ListadoDeInfraccionesPage() {
                   setSelectedRowId(row.id);
                   setShowCostasInfraccion(true);
                 }}
-                className={`rounded p-1 transition ${["COAC", "COACTIVO"].includes(row.estado?.toUpperCase() ?? "") ? "text-slate-400 hover:bg-slate-100 hover:text-amber-500" : "text-slate-300 cursor-not-allowed"}`}>
-                <DollarSign size={13} />
+                disabled={!["COAC", "COACTIVO"].includes(row.estado?.toUpperCase() ?? "")}
+                className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
+                  ["COAC", "COACTIVO"].includes(row.estado?.toUpperCase() ?? "")
+                    ? "text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 hover:shadow-xs font-semibold"
+                    : "text-slate-300 opacity-30 cursor-not-allowed"
+                }`}
+              >
+                <DollarSign size={15} />
               </button>
             </div>
           </td>
@@ -1176,115 +1220,145 @@ export default function ListadoDeInfraccionesPage() {
         </>
       )}
 
-      {/* ── Modals ──────────────────────────────────────────── */}
-      <NuevaInfraccionModal
-        isOpen={showNuevaInfraccion}
-        onClose={() => setShowNuevaInfraccion(false)}
-        onSuccess={() => executeSearch(page)}
-      />
-      <FraccionarPapeletaModal
-        isOpen={showFraccionar}
-        infraccion={selectedRow}
-        onClose={() => setShowFraccionar(false)}
-        onSuccess={() => { executeSearch(page); setSelectedRowId(null); }}
-      />
-      <VerFraccionamientoModal
-        isOpen={showVerFraccionamiento}
-        codigo={selectedRow?.codigo || (selectedRow as any)?.codigoInfractor || (selectedRow as any)?.codigoConductor || null}
-        propietarioNombre={selectedRow?.conductor || selectedRow?.propietario || ""}
-        onClose={() => setShowVerFraccionamiento(false)}
-      />
-      <ImportarExcelModal
-        isOpen={showImportarExcel}
-        onClose={() => setShowImportarExcel(false)}
-        onSuccess={() => executeSearch(page)}
-      />
+      {/* ── Modals (mounted only when open) ─────────────────── */}
+      {showNuevaInfraccion && (
+        <NuevaInfraccionModal
+          isOpen={showNuevaInfraccion}
+          onClose={() => setShowNuevaInfraccion(false)}
+          onSuccess={() => executeSearch(page)}
+        />
+      )}
+      {showFraccionar && (
+        <FraccionarPapeletaModal
+          isOpen={showFraccionar}
+          infraccion={selectedRow}
+          onClose={() => setShowFraccionar(false)}
+          onSuccess={() => { executeSearch(page); setSelectedRowId(null); }}
+        />
+      )}
+      {showVerFraccionamiento && (
+        <VerFraccionamientoModal
+          isOpen={showVerFraccionamiento}
+          codigo={selectedRow?.codigo || (selectedRow as any)?.codigoInfractor || (selectedRow as any)?.codigoConductor || null}
+          propietarioNombre={selectedRow?.conductor || selectedRow?.propietario || ""}
+          onClose={() => setShowVerFraccionamiento(false)}
+        />
+      )}
+      {showImportarExcel && (
+        <ImportarExcelModal
+          isOpen={showImportarExcel}
+          onClose={() => setShowImportarExcel(false)}
+          onSuccess={() => executeSearch(page)}
+        />
+      )}
 
       {/* ── Row action modals ──────────────────────────────── */}
-      <NuevaInfraccionModal
-        isOpen={showDetalleInfraccion}
-        editData={editData}
-        readOnly={true}
-        onClose={() => setShowDetalleInfraccion(false)}
-        onSuccess={() => setShowDetalleInfraccion(false)}
-      />
-      <NuevaInfraccionModal
-        isOpen={showEditarInfraccion}
-        editData={editData}
-        readOnly={false}
-        onClose={() => setShowEditarInfraccion(false)}
-        onSuccess={() => {
-          setShowEditarInfraccion(false);
-          executeSearch(page);
-        }}
-      />
-      <ResolucionSancionModal
-        isOpen={showResolucionSancion}
-        ninfrac={selectedRow?.id ?? null}
-        onClose={() => setShowResolucionSancion(false)}
-        onSuccess={() => executeSearch(page)}
-      />
-      <CambioEstadoModal
-        isOpen={showCambioEstado}
-        ninfrac={selectedRow?.id ?? null}
-        editable={true}
-        onClose={() => setShowCambioEstado(false)}
-        onSuccess={() => executeSearch(page)}
-      />
-      <CambioEstadoModal
-        isOpen={showCambioEstadoReadOnly}
-        ninfrac={selectedRow?.id ?? null}
-        editable={false}
-        onClose={() => setShowCambioEstadoReadOnly(false)}
-        onSuccess={() => executeSearch(page)}
-      />
-      <CertGravamenModal
-        isOpen={showCertGravamen}
-        ninfrac={selectedRow?.id ?? null}
-        usuario={selectedRow?.codigo ?? ""}
-        noadeudo={selectedRow?.estadoImpresion ?? ""}
-        gravamen={selectedRow?.estImpresion1 ?? ""}
-        onClose={() => setShowCertGravamen(false)}
-      />
-      <CertGravamenSinPlacaModal
-        isOpen={showCertGravamenSinPlaca}
-        placa={filters.placa.trim()}
-        valorGravamen={gravamenSinPlacaValor}
-        onClose={() => setShowCertGravamenSinPlaca(false)}
-      />
-      <EnvioCoactivoModal
-        isOpen={showEnvioCoactivo}
-        ninfrac={selectedRow?.id ?? null}
-        onClose={() => setShowEnvioCoactivo(false)}
-        onSuccess={() => executeSearch(page)}
-      />
-      <HistorialModificacionesModal
-        isOpen={showHistorialModificaciones}
-        ninfrac={historialTargetRow?.id ?? selectedRow?.id ?? null}
-        numeroPapeleta={historialTargetRow?.codigoInfraccion ?? selectedRow?.codigoInfraccion}
-        placa={historialTargetRow?.placa ?? selectedRow?.placa}
-        onClose={() => {
-          setShowHistorialModificaciones(false);
-          setHistorialTargetRow(null);
-        }}
-      />
-      <CostasInfraccionModal
-        isOpen={showCostasInfraccion}
-        ninfrac={selectedRow?.id ?? null}
-        codigo={selectedRow?.codigo || selectedRow?.codigoPropietario || ""}
-        numeroPapeleta={selectedRow?.codigoInfraccion}
-        nombreInfractor={selectedRow?.conductor || selectedRow?.propietario}
-        idrecibo={selectedRow?.idRecibo}
-        onClose={() => setShowCostasInfraccion(false)}
-      />
+      {showDetalleInfraccion && (
+        <NuevaInfraccionModal
+          isOpen={showDetalleInfraccion}
+          editData={editData}
+          readOnly={true}
+          onClose={() => setShowDetalleInfraccion(false)}
+          onSuccess={() => setShowDetalleInfraccion(false)}
+        />
+      )}
+      {showEditarInfraccion && (
+        <NuevaInfraccionModal
+          isOpen={showEditarInfraccion}
+          editData={editData}
+          readOnly={false}
+          onClose={() => setShowEditarInfraccion(false)}
+          onSuccess={() => {
+            setShowEditarInfraccion(false);
+            executeSearch(page);
+          }}
+        />
+      )}
+      {showResolucionSancion && (
+        <ResolucionSancionModal
+          isOpen={showResolucionSancion}
+          ninfrac={selectedRow?.id ?? null}
+          onClose={() => setShowResolucionSancion(false)}
+          onSuccess={() => executeSearch(page)}
+        />
+      )}
+      {showCambioEstado && (
+        <CambioEstadoModal
+          isOpen={showCambioEstado}
+          ninfrac={selectedRow?.id ?? null}
+          editable={true}
+          onClose={() => setShowCambioEstado(false)}
+          onSuccess={() => executeSearch(page)}
+        />
+      )}
+      {showCambioEstadoReadOnly && (
+        <CambioEstadoModal
+          isOpen={showCambioEstadoReadOnly}
+          ninfrac={selectedRow?.id ?? null}
+          editable={false}
+          onClose={() => setShowCambioEstadoReadOnly(false)}
+          onSuccess={() => executeSearch(page)}
+        />
+      )}
+      {showCertGravamen && (
+        <CertGravamenModal
+          isOpen={showCertGravamen}
+          ninfrac={selectedRow?.id ?? null}
+          usuario={usuarioLogueado}
+          noadeudo={selectedRow?.estadoImpresion ?? ""}
+          gravamen={selectedRow?.estImpresion1 ?? ""}
+          onClose={() => setShowCertGravamen(false)}
+        />
+      )}
+      {showCertGravamenSinPlaca && (
+        <CertGravamenSinPlacaModal
+          isOpen={showCertGravamenSinPlaca}
+          placa={filters.placa.trim()}
+          valorGravamen={gravamenSinPlacaValor}
+          onClose={() => setShowCertGravamenSinPlaca(false)}
+        />
+      )}
+      {showEnvioCoactivo && (
+        <EnvioCoactivoModal
+          isOpen={showEnvioCoactivo}
+          ninfrac={selectedRow?.id ?? null}
+          onClose={() => setShowEnvioCoactivo(false)}
+          onSuccess={() => executeSearch(page)}
+        />
+      )}
+      {showHistorialModificaciones && (
+        <HistorialModificacionesModal
+          isOpen={showHistorialModificaciones}
+          ninfrac={historialTargetRow?.id ?? selectedRow?.id ?? null}
+          numeroPapeleta={historialTargetRow?.codigoInfraccion ?? selectedRow?.codigoInfraccion}
+          placa={historialTargetRow?.placa ?? selectedRow?.placa}
+          onClose={() => {
+            setShowHistorialModificaciones(false);
+            setHistorialTargetRow(null);
+          }}
+        />
+      )}
+      {showCostasInfraccion && (
+        <CostasInfraccionModal
+          isOpen={showCostasInfraccion}
+          ninfrac={selectedRow?.id ?? null}
+          codigo={selectedRow?.codigo || selectedRow?.codigoPropietario || ""}
+          numeroPapeleta={selectedRow?.codigoInfraccion}
+          nombreInfractor={selectedRow?.conductor || selectedRow?.propietario}
+          idrecibo={selectedRow?.idRecibo}
+          onClose={() => setShowCostasInfraccion(false)}
+        />
+      )}
 
       {/* ── Reporte viewer (Estado de Cuenta / Resolución de Sanción) ── */}
-      <ReporteViewerModal
-        isOpen={reporteHtml !== null}
-        onClose={cerrarReporte}
-        html={reporteHtml ?? ""}
-        pdfConfig={reportePdf}
-      />
+      {reporteHtml !== null && (
+        <ReporteViewerModal
+          isOpen={reporteHtml !== null}
+          onClose={cerrarReporte}
+          html={reporteHtml ?? ""}
+          pdfConfig={reportePdf}
+        />
+      )}
 
       {/* ── Reporte loading overlay ── */}
       {reporteLoading && (

@@ -81,12 +81,73 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     if (value instanceof Date) {
       return mssql.DateTime2;
     }
-    // Use VarChar to match PHP mssql_query behavior — NVarChar causes
-    // implicit conversions on VARCHAR columns and kills index usage.
-    // Use a reasonable default length instead of String(value).length
-    // to avoid VarChar(1) on empty strings which forces implicit conversion.
-    const len = String(value).length || 25;
-    return mssql.VarChar(Math.max(len, 25));
+    // Bucket VarChar lengths to avoid SQL Server plan-cache bloat per string length
+    // while still preventing NVarChar implicit conversions on VARCHAR columns.
+    const len = String(value).length;
+    if (len <= 50) return mssql.VarChar(50);
+    if (len <= 255) return mssql.VarChar(255);
+    if (len <= 1000) return mssql.VarChar(1000);
+    if (len <= 4000) return mssql.VarChar(4000);
+    return mssql.VarChar(mssql.MAX);
+  }
+
+  /**
+   * Executes a callback inside a SQL Server transaction, committing on success
+   * and rolling back on error.
+   */
+  async withTransaction<T>(
+    fn: (tx: mssql.Transaction) => Promise<T>,
+  ): Promise<T> {
+    const tx = new mssql.Transaction(this.pool);
+    await tx.begin();
+    try {
+      const result = await fn(tx);
+      await tx.commit();
+      return result;
+    } catch (err) {
+      try {
+        await tx.rollback();
+      } catch {
+        // Ignore rollback errors if transaction already aborted
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Executes a Stored Procedure inside an active mssql.Transaction.
+   */
+  async executeProcedureOnTx<T>(
+    tx: mssql.Transaction,
+    procedureName: string,
+    params: Record<string, any> = {},
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    types?: Record<string, any>,
+  ): Promise<mssql.IProcedureResult<T>> {
+    const request = new mssql.Request(tx);
+    for (const [key, value] of Object.entries(params)) {
+      const sqlType = types?.[key] ?? this.inferSqlType(value);
+      request.input(key, sqlType, value);
+    }
+    return request.execute<T>(procedureName);
+  }
+
+  /**
+   * Executes a parameterized SQL query inside an active mssql.Transaction.
+   */
+  async executeQueryOnTx<T>(
+    tx: mssql.Transaction,
+    query: string,
+    params: Record<string, any> = {},
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    types?: Record<string, any>,
+  ): Promise<mssql.IResult<T>> {
+    const request = new mssql.Request(tx);
+    for (const [key, value] of Object.entries(params)) {
+      const sqlType = types?.[key] ?? this.inferSqlType(value);
+      request.input(key, sqlType, value);
+    }
+    return request.query<T>(query);
   }
 
   /**

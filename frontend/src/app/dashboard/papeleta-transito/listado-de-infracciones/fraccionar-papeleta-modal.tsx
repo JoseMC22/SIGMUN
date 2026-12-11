@@ -88,7 +88,15 @@ export default function FraccionarPapeletaModal({ isOpen, infraccion, onClose, o
 
       // Verificar condición convenio si aplica
       if (infraccion.codigo) {
-        verificarCondicionFraccionamientoAction(infraccion.codigo, "1").catch(() => {});
+        verificarCondicionFraccionamientoAction(infraccion.codigo, "1")
+          .then((res) => {
+            if (!res.success && (res.error || res.message)) {
+              setError(res.error ?? res.message);
+            }
+          })
+          .catch(() => {
+            setError("No se pudo verificar la condición de fraccionamiento.");
+          });
       }
     }
   }, [isOpen, infraccion]);
@@ -115,6 +123,7 @@ export default function FraccionarPapeletaModal({ isOpen, infraccion, onClose, o
   const handleCalcularCuotas = async () => {
     if (numCuotas < 1) return;
     setLoading(true);
+    setError(null);
     try {
       const res = await calcularCuotasAction({
         cuotas: numCuotas,
@@ -146,38 +155,18 @@ export default function FraccionarPapeletaModal({ isOpen, infraccion, onClose, o
         setTotalSinIntereses(totalSin);
         setTotalConIntereses(totalCon);
       } else {
-        // Cálculo fallback de cuotas si no responde el backend
-        const cuotaBase = saldo / numCuotas;
-        const filas: CuotaDetalle[] = [];
-        const baseDate = new Date(vencimientoPrimeraCuota);
-
-        for (let i = 1; i <= numCuotas; i++) {
-          const fec = new Date(baseDate);
-          fec.setMonth(fec.getMonth() + (i - 1));
-          const fecStr = fec.toLocaleDateString("es-PE");
-          filas.push({
-            numCuota: String(i).padStart(2, "0"),
-            montoCuota: cuotaBase,
-            interes: 0,
-            montoTotal: cuotaBase,
-            vencimiento: fecStr,
-          });
-        }
-        setDetalleCuotas(filas);
-        setTotalSinIntereses(saldo);
-        setTotalConIntereses(saldo);
+        setDetalleCuotas([]);
+        setInteresesFracc(0);
+        setTotalSinIntereses(0);
+        setTotalConIntereses(0);
+        setError((res as any).error ?? (res as any).message ?? "No se pudieron calcular las cuotas.");
       }
     } catch {
-      // fallback local
-      const cuotaBase = saldo / numCuotas;
-      const filas: CuotaDetalle[] = Array.from({ length: numCuotas }, (_, i) => ({
-        numCuota: String(i + 1).padStart(2, "0"),
-        montoCuota: cuotaBase,
-        interes: 0,
-        montoTotal: cuotaBase,
-        vencimiento: new Date(new Date(vencimientoPrimeraCuota).setMonth(new Date(vencimientoPrimeraCuota).getMonth() + i)).toLocaleDateString("es-PE"),
-      }));
-      setDetalleCuotas(filas);
+      setDetalleCuotas([]);
+      setInteresesFracc(0);
+      setTotalSinIntereses(0);
+      setTotalConIntereses(0);
+      setError("Error de conexión al calcular las cuotas.");
     } finally {
       setLoading(false);
     }
