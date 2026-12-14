@@ -7,7 +7,7 @@ import { fetchAllowedPathsAction } from "@/actions/menu";
 import { clearAuth } from "@/lib/api";
 import { Loader2 } from "lucide-react";
 
-const VERIFY_TIMEOUT_MS = 60_000; // 30 seconds max wait (backend SPs can be slow)
+const VERIFY_TIMEOUT_MS = 60_000;
 
 export function SessionGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -27,7 +27,6 @@ export function SessionGuard({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        // Race between session check and timeout
         const session = await Promise.race([
           checkSessionAction(),
           new Promise<never>((_, reject) =>
@@ -41,13 +40,11 @@ export function SessionGuard({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        // Always allow /dashboard base path
         if (pathname === "/dashboard") {
           if (!cancelled) setAuthorized(true);
           return;
         }
 
-        // For sub-routes, verify access with timeout
         const allowedPaths = await Promise.race([
           fetchAllowedPathsAction(),
           new Promise<never>((_, reject) =>

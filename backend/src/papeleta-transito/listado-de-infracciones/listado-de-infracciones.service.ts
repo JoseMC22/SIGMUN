@@ -50,25 +50,28 @@ export class ListadoDeInfraccionesService {
       dniconduc: dto.dniConductor ?? '',
     };
 
-    // Query 1: Count
-    const countResult = await this.db.executeProcedure(
-      'papeleta.consultainfractor',
-      { msquery: '1', ...spParams },
-    );
+    // Pagination: page 1 starts at 0 (matches legacy PapeletatransitoController)
+    const start = dto.page === 1 ? 0 : (dto.page - 1) * dto.pageSize + 1;
+    const end = dto.page * dto.pageSize;
+
+    // Run Count and Data concurrently via Promise.all
+    const [countResult, dataResult] = await Promise.all([
+      this.db.executeProcedure('papeleta.consultainfractor', {
+        msquery: '1',
+        ...spParams,
+      }),
+      this.db.executeProcedure('papeleta.consultainfractor', {
+        msquery: '2',
+        ...spParams,
+        start,
+        end,
+      }),
+    ]);
 
     // The SP may return the count under different column names
     const countRow = countResult.recordset[0];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const total = countRow ? Number(Object.values(countRow as any)[0] ?? 0) : 0;
-
-    // Query 2: Data with pagination
-    const start = (dto.page - 1) * dto.pageSize + 1;
-    const end = dto.page * dto.pageSize;
-
-    const dataResult = await this.db.executeProcedure(
-      'papeleta.consultainfractor',
-      { msquery: '2', ...spParams, start, end },
-    );
 
     const data: InfraccionRow[] = dataResult.recordset.map(mapRow);
 

@@ -1,6 +1,7 @@
 import {
   escapeHtml,
   llenarPlantilla,
+  reemplazarBloques,
   type ReportePdfConfig,
 } from "@/lib/reportes/reporte-service";
 
@@ -38,16 +39,17 @@ export function construirHtmlReporteGravamen(
       ? `<p class="sin-datos">NO REGISTRA INFRACCION EN EL SISTEMA HASTA LA FECHA: ${escapeHtml(fechaDisplay)} Y HORA: ${escapeHtml(horaDisplay)}</p>`
       : "";
 
-  let html = plantilla.html;
-
-  const conValores = llenarPlantilla(html, {
-    placa: escapeHtml(data.placa || "-"),
-    numRecibo: escapeHtml(data.numRecibo || "-"),
-    nroDocumento: escapeHtml(data.nroDocumento || "-"),
-    usuario: escapeHtml(data.usuario || "SISTEMA"),
-    fecha: escapeHtml(fechaDisplay),
-    hora: escapeHtml(horaDisplay),
+  const withSinDatos = reemplazarBloques(plantilla.html, {
     sinDatos: sinDatosHtml,
+  });
+
+  const conValores = llenarPlantilla(withSinDatos, {
+    placa: data.placa || "-",
+    numRecibo: data.numRecibo || "-",
+    nroDocumento: data.nroDocumento || "-",
+    usuario: data.usuario || "SISTEMA",
+    fecha: fechaDisplay,
+    hora: horaDisplay,
   });
 
   return conValores.replace(

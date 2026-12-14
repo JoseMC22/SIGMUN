@@ -92,6 +92,24 @@ export class AccionesInfraccionService {
     return cleanStr.replace(/\D/g, '').slice(0, 8);
   }
 
+  private readonly lookupCountCache = new Map<string, { total: number; expiresAt: number }>();
+
+  private async getLookupCount(
+    cacheKey: string,
+    page: number,
+    fetchCount: () => Promise<number>,
+  ): Promise<number> {
+    if (page > 1) {
+      const cached = this.lookupCountCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.total;
+      }
+    }
+    const total = await fetchCount();
+    this.lookupCountCache.set(cacheKey, { total, expiresAt: Date.now() + 60_000 });
+    return total;
+  }
+
   private toSqlDate(dateVal: unknown): Date | null {
     const yyyymmdd = this.formatYYYYMMDD(dateVal);
     if (yyyymmdd.length === 8) {
@@ -119,18 +137,32 @@ export class AccionesInfraccionService {
       const fechaSql = this.toSqlDate(dto.fechaAplicacion);
       const userFinal = (usuario && usuario.trim() !== '') ? usuario.trim() : (dto.responsable || 'JMOZO');
 
-      // Step 1: Obtener días de plazo
-      const diasResult = await this.db.executeProcedure(
-        'papeleta.estado_papeleta',
-        { msquery: '2', fecapli: fechaSql },
-      );
+      const t0 = Date.now();
+      const papeletaId = String(dto.papeleta ?? '').trim();
+      // Step 1 + Detalle previo (si es edición) en paralelo
+      const [diasResult, detailRes] = await Promise.all([
+        this.db.executeProcedure('papeleta.estado_papeleta', {
+          msquery: '2',
+          fecapli: fechaSql,
+        }),
+        dto.operacion === 1 && papeletaId
+          ? this.cargarDetalleInfraccion({ ninfrac: papeletaId }).catch((errDet) => {
+              this.logger.warn('Error obteniendo detalle previo para auditoría:', errDet);
+              return null;
+            })
+          : Promise.resolve(null),
+      ]);
+      this.logger.log(`[nuevaInfraccion] Step 1 (estado_papeleta 2 + detalle): ${Date.now() - t0}ms`);
       const adquiDias = diasResult.recordset?.[0] ? Object.values(diasResult.recordset[0])[0] : 0;
+      const prevRecord: any = detailRes?.success && detailRes.data ? detailRes.data : null;
 
       // Step 2: Calcular fecha vencimiento
+      const t1 = Date.now();
       const fechaResult = await this.db.executeProcedure(
         'papeleta.estado_papeleta',
         { msquery: '3', fecapli: fechaSql, Adquidias: adquiDias },
       );
+      this.logger.log(`[nuevaInfraccion] Step 2 (estado_papeleta 3): ${Date.now() - t1}ms`);
       const fecVenciRaw = fechaResult.recordset?.[0] ? Object.values(fechaResult.recordset[0])[0] : fechaSql;
       const fecVenciSql = this.toSqlDate(fecVenciRaw);
 
@@ -191,21 +223,16 @@ export class AccionesInfraccionService {
         params.xfecharesolucion = dto.fechaResolucion ?? '';
       }
 
-      // Consultar registro previo oficial si es edición para auditoría
-      let prevRecord: any = null;
-      const papeletaId = String(dto.papeleta ?? '').trim();
-      if (dto.operacion === 1 && papeletaId) {
-        try {
-          const detailRes = await this.cargarDetalleInfraccion({ ninfrac: papeletaId });
-          if (detailRes.success && detailRes.data) {
-            prevRecord = detailRes.data;
-          }
-        } catch (errDet) {
-          this.logger.warn('Error obteniendo detalle previo para auditoría:', errDet);
-        }
-      }
+      // prevRecord ya se obtuvo en paralelo en Step 1
 
-      const result = await this.db.executeProcedure('papeleta.ingreso_papeleta', params);
+      const t3 = Date.now();
+      const result = await this.db.executeProcedure(
+        'papeleta.ingreso_papeleta',
+        params,
+        undefined,
+        120000,
+      );
+      this.logger.log(`[nuevaInfraccion] Step 4 (ingreso_papeleta ${query}): ${Date.now() - t3}ms`);
       const row = result.recordset?.[0];
       const vals = row ? Object.values(row) : [];
       const code = String(vals[0] ?? '');
@@ -330,34 +357,28 @@ export class AccionesInfraccionService {
       const numingr = dto.numingr ?? '';
       const operador = dto.operador ?? '';
 
-      // 1. Verificar si ya existe en papeleta.Certificadonoadeudopape
-      const existeRes = await this.db.query(
-        `SELECT COUNT(codigo) AS cant FROM papeleta.Certificadonoadeudopape (NOLOCK) WHERE IDRECIBO = @numingr`,
-        { numingr },
+      const result = await this.db.executeProcedure(
+        'papeleta.sp_Imprime_Certificadonoadeudo',
+        {
+          buscar: 1,
+          ninfrac: ninfracInt,
+          numingr,
+          operador,
+        },
       );
-      const cant = (existeRes.recordset?.[0] as any)?.cant ?? 0;
 
-      if (cant > 0) {
-        return { success: true, data: 'TRUE', message: 'Certificado ya registrado.' };
+      const data = result.recordset?.[0] ? String(Object.values(result.recordset[0])[0] ?? '') : '';
+
+      this.logger.log(`Certificado no adeudo para infracción ${dto.ninfrac}, resultado: ${data}`);
+      if (data.trim().toUpperCase() === 'TRUE') {
+        return { success: true, data: 'TRUE', message: 'TRUE' };
+      } else {
+        return {
+          success: false,
+          data,
+          message: 'El N° de Recibo ingresado no corresponde a un pago de Certificado de No Adeudo registrado en el sistema. Verifique el número de recibo.',
+        };
       }
-
-      // 2. Obtener correlativo max cert_nro
-      const maxRes = await this.db.query(
-        `SELECT RIGHT('000000' + CONVERT(VARCHAR(6), ISNULL(MAX(CONVERT(INT, cert_nro)), 0) + 1), 6) AS contador FROM papeleta.Certificadonoadeudopape (NOLOCK)`,
-      );
-      const contador = (maxRes.recordset?.[0] as any)?.contador || '000001';
-
-      // 3. Insertar
-      await this.db.query(
-        `INSERT INTO papeleta.Certificadonoadeudopape(IDRECIBO, CODIGO, CERT_NRO, CERT_ANIO, FEC_IMPRESION, ESTADO, USU_REG, FEC_REG, ESTACION_REG)
-         SELECT @numingr, codigocond, @contador, YEAR(GETDATE()), GETDATE(), 1, @operador, GETDATE(), @operador
-         FROM papeleta.tramctas (NOLOCK)
-         WHERE indice = @ninfrac`,
-        { numingr, contador, operador, ninfrac: ninfracInt },
-      );
-
-      this.logger.log(`Certificado no adeudo registrado para infracción ${dto.ninfrac} (cert_nro: ${contador})`);
-      return { success: true, data: 'TRUE', message: 'Certificado registrado exitosamente.' };
     } catch (error) {
       this.logger.error('Error al generar certificado de no adeudo:', error);
       return {
@@ -518,6 +539,14 @@ export class AccionesInfraccionService {
     try {
       this.logger.log(`Solicitud de fraccionarPapeleta recibida: ${JSON.stringify(dto)}`);
       // Construir XML <row ... /> tal como en FraccionarpapeController.php generaconvenioAction
+      const escapeXmlAttr = (val: unknown): string =>
+        String(val ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&apos;');
+
       let dxml = '';
       if (dto.varxml) {
         try {
@@ -526,7 +555,10 @@ export class AccionesInfraccionService {
             for (const item of rowsData) {
               dxml += '<row ';
               for (const [k, v] of Object.entries(item)) {
-                dxml += `${k}="${v}" `;
+                const safeKey = k.replace(/[^a-zA-Z0-9_:-]/g, '');
+                if (safeKey) {
+                  dxml += `${safeKey}="${escapeXmlAttr(v)}" `;
+                }
               }
               dxml += '/>';
             }
@@ -734,6 +766,94 @@ export class AccionesInfraccionService {
       return {
         success: false,
         message: error instanceof Error ? error.message : 'Error al obtener el fraccionamiento.',
+      };
+    }
+  }
+
+  async generarResolucionFraccionamiento(
+    codigo: string,
+    convenio: string,
+  ): Promise<{ success: boolean; message: string }> {
+    try {
+      await this.db.executeProcedure('[Rentas].[ImprimeConvenio]', {
+        buscar: 7,
+        codigo,
+        convenio,
+      });
+      return { success: true, message: 'Resolución generada correctamente.' };
+    } catch (error) {
+      this.logger.error('Error al generar resolución de fraccionamiento:', error);
+      return {
+        success: false,
+        message: error instanceof Error ? error.message : 'Error al generar resolución.',
+      };
+    }
+  }
+
+  async anularConvenio(
+    codigo: string,
+    convenio: string,
+    operador: string,
+    estacion: string,
+  ): Promise<{ success: boolean; message: string }> {
+    try {
+      await this.db.executeProcedure('[Rentas].[Anularconvenio]', {
+        codigo,
+        convenio,
+        operador: operador.toUpperCase(),
+        estacion: estacion.toUpperCase(),
+      });
+      return { success: true, message: 'Convenio anulado correctamente.' };
+    } catch (error) {
+      this.logger.error('Error al anular convenio:', error);
+      return {
+        success: false,
+        message: error instanceof Error ? error.message : 'Error al anular convenio.',
+      };
+    }
+  }
+
+  async anularConvenioSc(
+    codigo: string,
+    convenio: string,
+    operador: string,
+    estacion: string,
+  ): Promise<{ success: boolean; message: string }> {
+    try {
+      await this.db.executeProcedure('[Rentas].[Anularconveniosc]', {
+        codigo,
+        convenio,
+        operador: operador.toUpperCase(),
+        estacion: estacion.toUpperCase(),
+      });
+      return { success: true, message: 'Convenio S/C anulado correctamente.' };
+    } catch (error) {
+      this.logger.error('Error al anular convenio S/C:', error);
+      return {
+        success: false,
+        message: error instanceof Error ? error.message : 'Error al anular convenio S/C.',
+      };
+    }
+  }
+
+  async reporteTesoreriaFraccionamiento(
+    desde: string,
+    hasta: string,
+    operador: string,
+  ): Promise<{ success: boolean; data?: any[]; message: string }> {
+    try {
+      const res = await this.db.executeProcedure('[Rentas].[ImprimeConvenio]', {
+        buscar: 8,
+        fech_inicio: desde,
+        fech_fin: hasta,
+        operador,
+      });
+      return { success: true, data: res.recordset ?? [], message: 'OK' };
+    } catch (error) {
+      this.logger.error('Error en reporte tesorería fraccionamiento:', error);
+      return {
+        success: false,
+        message: error instanceof Error ? error.message : 'Error al consultar reporte de tesorería.',
       };
     }
   }
@@ -1148,7 +1268,7 @@ export class AccionesInfraccionService {
           ISNULL(CONVERT(VARCHAR(10), n.fechaingr, 103) + ' ' + CONVERT(VARCHAR(8), n.fechaingr, 108), '') AS fechaingr
         FROM papeleta.tramctas t
         LEFT OUTER JOIN papeleta.notificacion n
-          ON t.Indice = n.indice AND n.estado = '1'
+          ON t.Indice = n.indice AND n.estado = '1' AND ISNULL(n.numero, '') <> 'MODIF'
         WHERE t.Indice = @txtnumeroinfraccion
         ORDER BY n.id DESC`,
         { txtnumeroinfraccion: dto.ninfrac },
@@ -1218,76 +1338,87 @@ export class AccionesInfraccionService {
         }
       }
 
-      const numInfracInt = parseInt(dto.ninfrac, 10);
+      const numInfracInt = Number(dto.ninfrac);
+      if (!Number.isInteger(numInfracInt) || numInfracInt <= 0) {
+        return { success: false, message: 'Índice de infracción inválido.' };
+      }
       const numeronot = dto.numero ?? '';
       const obsnoti = (dto.obs ?? '').toUpperCase();
       const tipoestado = dto.tipoestado;
 
-      // 1. UPDATE papeleta.tramctas
-      await this.db.query(
-        `UPDATE papeleta.tramctas
-         SET estado = @tipoestado,
-             fecha_modifica = GETDATE(),
-             usuario_modifica = @xidusuario,
-             ws_modifica = @xestacion
-         WHERE indice = @txtnumeroinfraccion`,
-        { tipoestado, xidusuario: userFinal, xestacion: estacion, txtnumeroinfraccion: numInfracInt },
-      );
+      await this.db.withTransaction(async (tx) => {
+        // 1. UPDATE papeleta.tramctas
+        await this.db.executeQueryOnTx(
+          tx,
+          `UPDATE papeleta.tramctas
+           SET estado = @tipoestado,
+               fecha_modifica = GETDATE(),
+               usuario_modifica = @xidusuario,
+               ws_modifica = @xestacion
+           WHERE indice = @txtnumeroinfraccion`,
+          { tipoestado, xidusuario: userFinal, xestacion: estacion, txtnumeroinfraccion: numInfracInt },
+        );
 
-      // 2. INSERT INTO papeleta.notificacion
-      await this.db.query(
-        `INSERT INTO papeleta.notificacion(indice, numero, fecha, obs, usuario, ws, fechaingr, idestado)
-         VALUES (@txtnumeroinfraccion, @numeronot, CONVERT(DATETIME, @fechanoti, 103), @obsnoti, @xidusuario, @xestacion, CONVERT(DATETIME, @fech_ingreso, 103), @tipoestado)`,
-        {
-          txtnumeroinfraccion: numInfracInt,
-          numeronot,
-          fechanoti: fechanotiStr,
-          obsnoti,
-          xidusuario: userFinal,
-          xestacion: estacion,
-          fech_ingreso: fechIngresoStr,
-          tipoestado,
-        },
-      );
+        // 2. INSERT INTO papeleta.notificacion
+        await this.db.executeQueryOnTx(
+          tx,
+          `INSERT INTO papeleta.notificacion(indice, numero, fecha, obs, usuario, ws, fechaingr, idestado)
+           VALUES (@txtnumeroinfraccion, @numeronot, CONVERT(DATETIME, @fechanoti, 103), @obsnoti, @xidusuario, @xestacion, CONVERT(DATETIME, @fech_ingreso, 103), @tipoestado)`,
+          {
+            txtnumeroinfraccion: numInfracInt,
+            numeronot,
+            fechanoti: fechanotiStr,
+            obsnoti,
+            xidusuario: userFinal,
+            xestacion: estacion,
+            fech_ingreso: fechIngresoStr,
+            tipoestado,
+          },
+        );
 
-      // 3. UPDATES segun tipoestado
-      if (tipoestado === '29') {
-        await this.db.query(
-          `UPDATE caja.mrecibos
-           SET tipo = '10.86', tipo_rec = '11.16'
-           FROM caja.mrecibos m
-           INNER JOIN papeleta.tramctas t ON m.num_docu = LTRIM(RTRIM(t.numapap)) + '-' + LTRIM(RTRIM(t.talonario)) + '-' + LTRIM(RTRIM(t.numnpap))
-           WHERE m.tipo_rec IN ('10.86', '25.30') AND t.indice = @txtnumeroinfraccion AND m.estado <> '1'`,
-          { txtnumeroinfraccion: numInfracInt },
-        );
-      } else if (tipoestado === '11') {
-        await this.db.query(
-          `UPDATE caja.mrecibos
-           SET estado = '2'
-           FROM caja.mrecibos m
-           INNER JOIN papeleta.tramctas t ON m.num_docu = LTRIM(RTRIM(t.numapap)) + '-' + LTRIM(RTRIM(t.talonario)) + '-' + LTRIM(RTRIM(t.numnpap))
-           WHERE m.tipo_rec IN ('10.86', '25.30') AND t.indice = @txtnumeroinfraccion AND m.estado <> '1'`,
-          { txtnumeroinfraccion: numInfracInt },
-        );
-      } else if (tipoestado === '8' || tipoestado === '28') {
-        await this.db.query(
-          `UPDATE caja.mrecibos
-           SET estado = '2', observacion = @numeronot
-           FROM caja.mrecibos m
-           INNER JOIN papeleta.tramctas t ON m.num_docu = LTRIM(RTRIM(t.numapap)) + '-' + LTRIM(RTRIM(t.talonario)) + '-' + LTRIM(RTRIM(t.numnpap))
-           WHERE m.tipo_rec IN ('10.86', '25.30') AND t.indice = @txtnumeroinfraccion AND m.estado <> '1'`,
-          { numeronot, txtnumeroinfraccion: numInfracInt },
-        );
-      } else if (tipoestado === '2') {
-        await this.db.query(
-          `UPDATE caja.mrecibos
-           SET estado = '17', observacion = @numeronot
-           FROM caja.mrecibos m
-           INNER JOIN papeleta.tramctas t ON m.num_docu = LTRIM(RTRIM(t.numapap)) + '-' + LTRIM(RTRIM(t.talonario)) + '-' + LTRIM(RTRIM(t.numnpap))
-           WHERE m.tipo_rec IN ('10.86', '25.30') AND t.indice = @txtnumeroinfraccion AND m.estado <> '1'`,
-          { numeronot, txtnumeroinfraccion: numInfracInt },
-        );
-      }
+        // 3. UPDATES segun tipoestado
+        if (tipoestado === '29') {
+          await this.db.executeQueryOnTx(
+            tx,
+            `UPDATE caja.mrecibos
+             SET tipo = '10.86', tipo_rec = '11.16'
+             FROM caja.mrecibos m
+             INNER JOIN papeleta.tramctas t ON m.num_docu = LTRIM(RTRIM(t.numapap)) + '-' + LTRIM(RTRIM(t.talonario)) + '-' + LTRIM(RTRIM(t.numnpap))
+             WHERE m.tipo_rec IN ('10.86', '25.30') AND t.indice = @txtnumeroinfraccion AND m.estado <> '1'`,
+            { txtnumeroinfraccion: numInfracInt },
+          );
+        } else if (tipoestado === '11') {
+          await this.db.executeQueryOnTx(
+            tx,
+            `UPDATE caja.mrecibos
+             SET estado = '2'
+             FROM caja.mrecibos m
+             INNER JOIN papeleta.tramctas t ON m.num_docu = LTRIM(RTRIM(t.numapap)) + '-' + LTRIM(RTRIM(t.talonario)) + '-' + LTRIM(RTRIM(t.numnpap))
+             WHERE m.tipo_rec IN ('10.86', '25.30') AND t.indice = @txtnumeroinfraccion AND m.estado <> '1'`,
+            { txtnumeroinfraccion: numInfracInt },
+          );
+        } else if (tipoestado === '8' || tipoestado === '28') {
+          await this.db.executeQueryOnTx(
+            tx,
+            `UPDATE caja.mrecibos
+             SET estado = '2', observacion = @numeronot
+             FROM caja.mrecibos m
+             INNER JOIN papeleta.tramctas t ON m.num_docu = LTRIM(RTRIM(t.numapap)) + '-' + LTRIM(RTRIM(t.talonario)) + '-' + LTRIM(RTRIM(t.numnpap))
+             WHERE m.tipo_rec IN ('10.86', '25.30') AND t.indice = @txtnumeroinfraccion AND m.estado <> '1'`,
+            { numeronot, txtnumeroinfraccion: numInfracInt },
+          );
+        } else if (tipoestado === '2') {
+          await this.db.executeQueryOnTx(
+            tx,
+            `UPDATE caja.mrecibos
+             SET estado = '17', observacion = @numeronot
+             FROM caja.mrecibos m
+             INNER JOIN papeleta.tramctas t ON m.num_docu = LTRIM(RTRIM(t.numapap)) + '-' + LTRIM(RTRIM(t.talonario)) + '-' + LTRIM(RTRIM(t.numnpap))
+             WHERE m.tipo_rec IN ('10.86', '25.30') AND t.indice = @txtnumeroinfraccion AND m.estado <> '1'`,
+            { numeronot, txtnumeroinfraccion: numInfracInt },
+          );
+        }
+      });
 
       this.logger.log(`Cambio de estado grabado: ${dto.ninfrac}`);
       return { success: true, message: 'Estado cambiado exitosamente' };
@@ -1307,6 +1438,131 @@ export class AccionesInfraccionService {
    * Step 2: [Caja].[pa_liquidacion] (@msquery=1) - cabecera
    * Step 3: [Caja].[pa_liquidacion] (@msquery=2) - detalle (por cada fila)
    */
+  /**
+   * Ejecuta la lógica de cabecera y detalle de pa_liquidacion a partir de filas de deuda existentes.
+   */
+  private async registrarLiquidacion(
+    codigo: string,
+    infracLimpia: string,
+    usuario: string,
+    idrecibo: string,
+    effectiveRows: any[],
+  ): Promise<{ success: boolean; nliqui?: string; message: string }> {
+    try {
+      if (!effectiveRows || effectiveRows.length === 0) {
+        return { success: false, message: 'No se encontraron datos para la liquidación.' };
+      }
+
+      const texto = `${codigo}%1%0%0%*10.86*,*25.30*,*30.98*,*46.34*%0%*${infracLimpia}*%[Caja].[sp_Imprime_EstCta_pape]`;
+      const dtz = new Date().toLocaleDateString('es-PE');
+
+      let nliqui = '';
+      let idliqui = '';
+
+      const firstRow = effectiveRows[0] as any;
+      const monto = Number(firstRow.total_deuda ?? firstRow.total ?? firstRow.saldo ?? 0);
+      this.logger.log(`[liquidacion] Step 2 pa_liquidacion(@msquery=1) | monto=${monto} codigo=${codigo}`);
+
+      const headerResult = await this.db.executeProcedure(
+        '[Caja].[pa_liquidacion]',
+        {
+          msquery: 1,
+          codigo,
+          monto,
+          usuario: usuario || 'JMOZO',
+          terminal: 'NIMAGEN01',
+          observacion: texto,
+          fec_venci: dtz,
+        },
+        {
+          msquery: mssql.Int,
+          codigo: mssql.VarChar(20),
+          monto: mssql.Float,
+          usuario: mssql.VarChar(50),
+          terminal: mssql.VarChar(50),
+          observacion: mssql.NVarChar(4000),
+          fec_venci: mssql.VarChar(30),
+        },
+      );
+
+      const headerRow = headerResult.recordset?.[0];
+      if (headerRow) {
+        const hr = headerRow as any;
+        nliqui = String(hr.nliqui ?? Object.values(hr)[0] ?? '');
+        idliqui = String(hr.idliqui ?? Object.values(hr)[1] ?? '');
+      }
+
+      if (!nliqui) {
+        return { success: false, message: 'No se pudo generar el número de liquidación.' };
+      }
+
+      let re = 1;
+      for (const dataRow of effectiveRows) {
+        const item = dataRow as any;
+        const codPre = String(item.cod_pred ?? item.num_docu ?? infracLimpia).trim();
+        const annoVal = String(item.anno ?? new Date().getFullYear().toString()).trim();
+        const tipoVal = String(item.tipo ?? '10.86').trim();
+        const tipoRecVal = String(item.tipo_rec ?? tipoVal).trim();
+        const impInsol = Number(item.imp_insol ?? 0);
+        const impMora = Number(item.mora ?? 0);
+        const descVal = Number(item.descuento ?? 0);
+        const idReciboVal = Number(item.idrecibo) || Number(idrecibo) || 0;
+
+        await this.db.executeProcedure(
+          '[Caja].[pa_liquidacion]',
+          {
+            msquery: 2,
+            secuencia: re,
+            numero: nliqui,
+            idrecibo: idReciboVal,
+            anno: annoVal,
+            cod_pre: codPre,
+            anexo: '',
+            sub_anexo: '',
+            tipo: tipoVal,
+            tipo_rec: tipoRecVal,
+            periodo: '01',
+            imp_insol: impInsol,
+            imp_mora: impMora,
+            idlq: Number(idliqui) || 0,
+            costemi: Number(item.costo_emis ?? 0),
+            fact_mora: 0,
+            descuento: descVal,
+          },
+          {
+            msquery: mssql.Int,
+            secuencia: mssql.Int,
+            numero: mssql.VarChar(15),
+            idrecibo: mssql.Int,
+            anno: mssql.VarChar(10),
+            cod_pre: mssql.VarChar(20),
+            anexo: mssql.VarChar(10),
+            sub_anexo: mssql.VarChar(10),
+            tipo: mssql.VarChar(10),
+            tipo_rec: mssql.VarChar(10),
+            periodo: mssql.VarChar(5),
+            imp_insol: mssql.Decimal(18, 2),
+            imp_mora: mssql.Decimal(18, 2),
+            idlq: mssql.Int,
+            costemi: mssql.Decimal(18, 2),
+            fact_mora: mssql.Decimal(18, 5),
+            descuento: mssql.Decimal(18, 2),
+          },
+        );
+        re++;
+      }
+
+      this.logger.log(`Liquidación generada: ${nliqui} para infracción ${infracLimpia}`);
+      return { success: true, nliqui, message: 'Liquidación generada.' };
+    } catch (error) {
+      this.logger.error('Error al registrar liquidación interna:', error);
+      return {
+        success: false,
+        message: error instanceof Error ? error.message : 'Error al registrar la liquidación.',
+      };
+    }
+  }
+
   async generarLiquidacion(
     dto: GenerarLiquidacionDto,
   ): Promise<{ success: boolean; nliqui?: string; message: string }> {
@@ -1362,142 +1618,18 @@ export class AccionesInfraccionService {
 
       const rows = dataResult.recordset ?? [];
       const allResultSets = dataResult.recordsets ?? [];
-      this.logger.log(
-        `[liquidacion] sp_Imprime_EstCta_pape → recordset: ${rows.length} rows, recordsets: ${allResultSets.length} sets | codigo=${dto.codigo} infraccion=${dto.infraccion}`,
-      );
-      if (allResultSets.length > 1) {
-        this.logger.log(`[liquidacion] recordsets lengths: ${allResultSets.map((r: any) => r.length).join(', ')}`);
-      }
-      if (rows.length === 0 && allResultSets.length > 1) {
-        this.logger.log(`[liquidacion] Using recordsets[1] instead (first set empty)`);
-      }
       const effectiveRows = rows.length > 0 ? rows : (allResultSets.length > 1 ? allResultSets[1] ?? [] : []);
       if (!effectiveRows || effectiveRows.length === 0) {
         return { success: false, message: 'No se encontraron datos para la liquidación.' };
       }
 
-      // Build texto parameter (concatenation of params for observation)
-      const texto = `${dto.codigo}%1%0%0%*10.86*,*25.30*,*30.98*,*46.34*%0%*${infracLimpia}*%[Caja].[sp_Imprime_EstCta_pape]`;
-
-      const dtz = new Date().toLocaleDateString('es-PE');
-
-      // Step 2: Create liquidation header (@msquery=1)
-      // SP signature: @msquery int, @codigo char(7), @monto decimal(18,2), @observacion nvarchar(4000),
-      //               @usuario varchar(50), @terminal varchar(50), @fec_venci varchar(30)
-      // OUTPUT: @nliqui varchar(14), @idliqui int
-      let nliqui = '';
-      let idliqui = '';
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const firstRow = effectiveRows[0] as any;
-      const monto = Number(firstRow.total_deuda ?? firstRow.total ?? firstRow.saldo ?? 0);
-      this.logger.log(`[liquidacion] Step 2 pa_liquidacion(@msquery=1) | monto=${monto} codigo=${dto.codigo}`);
-
-      const headerResult = await this.db.executeProcedure(
-        '[Caja].[pa_liquidacion]',
-        {
-          msquery: 1,
-          codigo: dto.codigo,
-          monto,
-          usuario: dto.usuario || 'JMOZO',
-          terminal: 'NIMAGEN01',
-          observacion: texto,
-          fec_venci: dtz,
-        },
-        {
-          msquery: mssql.Int,
-          codigo: mssql.VarChar(20),
-          monto: mssql.Float,
-          usuario: mssql.VarChar(50),
-          terminal: mssql.VarChar(50),
-          observacion: mssql.NVarChar(4000),
-          fec_venci: mssql.VarChar(30),
-        },
+      return await this.registrarLiquidacion(
+        dto.codigo,
+        infracLimpia,
+        dto.usuario,
+        dto.idrecibo,
+        effectiveRows,
       );
-
-      const headerRow = headerResult.recordset?.[0];
-      this.logger.log(
-        `[liquidacion] Step 2 result: ${JSON.stringify(headerRow ?? {})}`,
-      );
-      if (headerRow) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const hr = headerRow as any;
-        nliqui = String(hr.nliqui ?? Object.values(hr)[0] ?? '');
-        idliqui = String(hr.idliqui ?? Object.values(hr)[1] ?? '');
-      }
-
-      if (!nliqui) {
-        return { success: false, message: 'No se pudo generar el número de liquidación.' };
-      }
-
-      // Step 3: Insert details (@msquery=2)
-      // SP signature: @secuencia int, @numero varchar(15), @idrecibo int, @anno char(4),
-      //               @cod_pre varchar(20), @tipo char(5), @tipo_rec char(5), @periodo char(2),
-      //               @imp_insol decimal(18,2), @imp_mora decimal(18,2), @idlq int,
-      //               @costemi decimal(18,2), @fact_mora decimal(18,5), @descuento decimal(18,2)
-      let re = 1;
-      for (const dataRow of effectiveRows) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const item = dataRow as any;
-        const codPre = String(item.cod_pred ?? item.num_docu ?? dto.infraccion).trim();
-        const annoVal = String(item.anno ?? new Date().getFullYear().toString()).trim();
-        const tipoVal = String(item.tipo ?? '10.86').trim();
-        const tipoRecVal = String(item.tipo_rec ?? tipoVal).trim();
-        const impInsol = Number(item.imp_insol ?? 0);
-        const impMora = Number(item.mora ?? 0);
-        const descVal = Number(item.descuento ?? 0);
-        const idReciboVal = Number(item.idrecibo) || Number(dto.idrecibo) || 0;
-
-        await this.db.executeProcedure(
-          '[Caja].[pa_liquidacion]',
-          {
-            msquery: 2,
-            secuencia: re,
-            numero: nliqui,
-            idrecibo: idReciboVal,
-            anno: annoVal,
-            cod_pre: codPre,
-            anexo: '',
-            sub_anexo: '',
-            tipo: tipoVal,
-            tipo_rec: tipoRecVal,
-            periodo: '01',
-            imp_insol: impInsol,
-            imp_mora: impMora,
-            idlq: Number(idliqui) || 0,
-            costemi: Number(item.costo_emis ?? 0),
-            fact_mora: 0,
-            descuento: descVal,
-          },
-          {
-            msquery: mssql.Int,
-            secuencia: mssql.Int,
-            numero: mssql.VarChar(15),
-            idrecibo: mssql.Int,
-            anno: mssql.VarChar(10),
-            cod_pre: mssql.VarChar(20),
-            anexo: mssql.VarChar(10),
-            sub_anexo: mssql.VarChar(10),
-            tipo: mssql.VarChar(10),
-            tipo_rec: mssql.VarChar(10),
-            periodo: mssql.VarChar(5),
-            imp_insol: mssql.Decimal(18, 2),
-            imp_mora: mssql.Decimal(18, 2),
-            idlq: mssql.Int,
-            costemi: mssql.Decimal(18, 2),
-            fact_mora: mssql.Decimal(18, 5),
-            descuento: mssql.Decimal(18, 2),
-          },
-        );
-        re++;
-      }
-
-      if (nliqui) {
-        this.logger.log(`Liquidación generada: ${nliqui} para infracción ${dto.infraccion}`);
-        return { success: true, nliqui, message: 'Liquidación generada.' };
-      }
-
-      return { success: false, message: 'Ocurrió un error al generar la Liquidación.' };
     } catch (error) {
       this.logger.error('Error al generar liquidación:', error);
       return {
@@ -1520,16 +1652,13 @@ export class AccionesInfraccionService {
       const start = page > 1 ? (page - 1) * limit + 1 : (page - 1) * limit;
       const end = limit * page;
 
-      const countResult = await this.db.executeProcedure(
-        'papeleta.consultapropie',
-        { msquery: '1', propie: propieta },
-      );
-      const total = Number(Object.values(countResult.recordset?.[0] ?? {})[0] ?? 0);
-
-      const rowsResult = await this.db.executeProcedure(
-        'papeleta.consultapropie',
-        { msquery: '2', propie: propieta, start, end },
-      );
+      const [total, rowsResult] = await Promise.all([
+        this.getLookupCount(`propie:${propieta}`, page, async () => {
+          const r = await this.db.executeProcedure('papeleta.consultapropie', { msquery: '1', propie: propieta });
+          return Number(Object.values(r.recordset?.[0] ?? {})[0] ?? 0);
+        }),
+        this.db.executeProcedure('papeleta.consultapropie', { msquery: '2', propie: propieta, start, end }),
+      ]);
 
       const rows: PropietarioRow[] = (rowsResult.recordset ?? []).map((row: any) => {
         const v = Object.values(row);
@@ -1562,16 +1691,13 @@ export class AccionesInfraccionService {
       const start = page > 1 ? (page - 1) * limit + 1 : (page - 1) * limit;
       const end = limit * page;
 
-      const countResult = await this.db.executeProcedure(
-        'papeleta.consultaconduc',
-        { msquery: '1', conduc: conductor, dni },
-      );
-      const total = Number(Object.values(countResult.recordset?.[0] ?? {})[0] ?? 0);
-
-      const rowsResult = await this.db.executeProcedure(
-        'papeleta.consultaconduc',
-        { msquery: '2', conduc: conductor, dni, start, end },
-      );
+      const [total, rowsResult] = await Promise.all([
+        this.getLookupCount(`conduc:${conductor}:${dni}`, page, async () => {
+          const r = await this.db.executeProcedure('papeleta.consultaconduc', { msquery: '1', conduc: conductor, dni });
+          return Number(Object.values(r.recordset?.[0] ?? {})[0] ?? 0);
+        }),
+        this.db.executeProcedure('papeleta.consultaconduc', { msquery: '2', conduc: conductor, dni, start, end }),
+      ]);
 
       const rows: ConductorRow[] = (rowsResult.recordset ?? []).map((row: any) => {
         const v = Object.values(row);
@@ -1604,16 +1730,13 @@ export class AccionesInfraccionService {
       const start = page > 1 ? (page - 1) * limit + 1 : (page - 1) * limit;
       const end = limit * page;
 
-      const countResult = await this.db.executeProcedure(
-        'papeleta.proc_placa',
-        { msquery: '6', codplaca: placa },
-      );
-      const total = Number(Object.values(countResult.recordset?.[0] ?? {})[0] ?? 0);
-
-      const rowsResult = await this.db.executeProcedure(
-        'papeleta.proc_placa',
-        { msquery: '7', codplaca: placa, start, end },
-      );
+      const [total, rowsResult] = await Promise.all([
+        this.getLookupCount(`placa:${placa}`, page, async () => {
+          const r = await this.db.executeProcedure('papeleta.proc_placa', { msquery: '6', codplaca: placa });
+          return Number(Object.values(r.recordset?.[0] ?? {})[0] ?? 0);
+        }),
+        this.db.executeProcedure('papeleta.proc_placa', { msquery: '7', codplaca: placa, start, end }),
+      ]);
 
       const rows: PlacaRow[] = (rowsResult.recordset ?? []).map((row: any) => {
         const v = Object.values(row);
@@ -1651,16 +1774,13 @@ export class AccionesInfraccionService {
       const start = page > 1 ? (page - 1) * limit + 1 : (page - 1) * limit;
       const end = limit * page;
 
-      const countResult = await this.db.executeProcedure(
-        'papeleta.proc_placa',
-        { msquery: '8', cip },
-      );
-      const total = Number(Object.values(countResult.recordset?.[0] ?? {})[0] ?? 0);
-
-      const rowsResult = await this.db.executeProcedure(
-        'papeleta.proc_placa',
-        { msquery: '9', cip, start, end },
-      );
+      const [total, rowsResult] = await Promise.all([
+        this.getLookupCount(`policia:${cip}`, page, async () => {
+          const r = await this.db.executeProcedure('papeleta.proc_placa', { msquery: '8', cip });
+          return Number(Object.values(r.recordset?.[0] ?? {})[0] ?? 0);
+        }),
+        this.db.executeProcedure('papeleta.proc_placa', { msquery: '9', cip, start, end }),
+      ]);
 
       const rows: PoliciaRow[] = (rowsResult.recordset ?? []).map((row: any) => {
         const v = Object.values(row);
@@ -1697,16 +1817,13 @@ export class AccionesInfraccionService {
       const via = ncalle ?? '';
       const junta = nlugar ?? '';
 
-      const countResult = await this.db.executeProcedure(
-        'papeleta.lugar_infrac',
-        { msquery: 1, tvia, via, tjunta, junta },
-      );
-      const total = Number(Object.values(countResult.recordset?.[0] ?? {})[0] ?? 0);
-
-      const rowsResult = await this.db.executeProcedure(
-        'papeleta.lugar_infrac',
-        { msquery: 2, tvia, via, tjunta, junta, start, end },
-      );
+      const [total, rowsResult] = await Promise.all([
+        this.getLookupCount(`lugar:${tvia}:${via}:${tjunta}:${junta}`, page, async () => {
+          const r = await this.db.executeProcedure('papeleta.lugar_infrac', { msquery: 1, tvia, via, tjunta, junta });
+          return Number(Object.values(r.recordset?.[0] ?? {})[0] ?? 0);
+        }),
+        this.db.executeProcedure('papeleta.lugar_infrac', { msquery: 2, tvia, via, tjunta, junta, start, end }),
+      ]);
 
       const rows: LugarRow[] = (rowsResult.recordset ?? []).map((row: any) => {
         const v = Object.values(row);
@@ -1820,22 +1937,19 @@ export class AccionesInfraccionService {
       const end = page * limit;
       const anioActual = new Date().getFullYear().toString();
 
-      // 1. Obtener conteo total (@msquery = '4')
-      const countRes = await this.db.executeProcedure('papeleta.consulta_infrac', {
-        msquery: '4',
-        filtro: term,
-        anio: anioActual,
-      });
-      const total = countRes.recordset?.[0] ? Number(Object.values(countRes.recordset[0])[0] ?? 0) : 0;
-
-      // 2. Obtener filas paginadas (@msquery = '5')
-      const dataRes = await this.db.executeProcedure('papeleta.consulta_infrac', {
-        msquery: '5',
-        filtro: term,
-        anio: anioActual,
-        start,
-        end,
-      });
+      const [total, dataRes] = await Promise.all([
+        this.getLookupCount(`infrac:${term}:${anioActual}`, page, async () => {
+          const r = await this.db.executeProcedure('papeleta.consulta_infrac', { msquery: '4', filtro: term, anio: anioActual });
+          return r.recordset?.[0] ? Number(Object.values(r.recordset[0])[0] ?? 0) : 0;
+        }),
+        this.db.executeProcedure('papeleta.consulta_infrac', {
+          msquery: '5',
+          filtro: term,
+          anio: anioActual,
+          start,
+          end,
+        }),
+      ]);
 
       const rows: InfraccionMultaRow[] = (dataRes.recordset ?? []).map((r: any, idx: number) => ({
         id: String(r.row ?? idx + 1),
@@ -1860,18 +1974,27 @@ export class AccionesInfraccionService {
    * SP: papeleta.lugar_infrac (@msquery=5)
    */
   async grabarJuca(dto: {
-    cmbtipocallen: string;
-    txtncallen: string;
-    cmbtipolugarn: string;
-    txtnlugarn: string;
+    cmbtipocallen?: string;
+    txtncallen?: string;
+    cmbtipolugarn?: string;
+    txtnlugarn?: string;
+    tipoCalle?: string;
+    nombreCalle?: string;
+    tipoLugar?: string;
+    nombreLugar?: string;
   }): Promise<{ success: boolean; data?: string; message: string }> {
     try {
+      const tvia = dto.cmbtipocallen ?? dto.tipoCalle ?? '';
+      const via = (dto.txtncallen ?? dto.nombreCalle ?? '').toUpperCase();
+      const tjunta = dto.cmbtipolugarn ?? dto.tipoLugar ?? '';
+      const junta = (dto.txtnlugarn ?? dto.nombreLugar ?? '').toUpperCase();
+
       const result = await this.db.executeProcedure('papeleta.lugar_infrac', {
         msquery: '5',
-        tvia: dto.cmbtipocallen,
-        via: dto.txtncallen.toUpperCase(),
-        tjunta: dto.cmbtipolugarn,
-        junta: dto.txtnlugarn.toUpperCase(),
+        tvia,
+        via,
+        tjunta,
+        junta,
       });
 
       const msg = result.recordset?.[0] ? String(Object.values(result.recordset[0])[0] ?? 'Registrado') : 'Registrado';
@@ -1956,15 +2079,15 @@ export class AccionesInfraccionService {
     message: string;
   }> {
     try {
-      // 1. Tipos de Vía (@msquery = '4')
-      const viaRes = await this.db.executeProcedure('papeleta.lugar_infrac', { msquery: '4' });
+      const [viaRes, lugarRes] = await Promise.all([
+        this.db.executeProcedure('papeleta.lugar_infrac', { msquery: '4' }),
+        this.db.executeProcedure('papeleta.lugar_infrac', { msquery: '3' }),
+      ]);
       const tiposVia = (viaRes.recordset ?? []).map((r: any) => ({
         id: String(Object.values(r)[0] ?? ''),
         descripcion: String(Object.values(r)[1] ?? ''),
       })).filter((item: any) => item.id !== '00' && item.id !== '');
 
-      // 2. Tipos de Lugar (@msquery = '3')
-      const lugarRes = await this.db.executeProcedure('papeleta.lugar_infrac', { msquery: '3' });
       const tiposLugar = (lugarRes.recordset ?? []).map((r: any) => ({
         id: String(Object.values(r)[0] ?? ''),
         descripcion: String(Object.values(r)[1] ?? ''),
@@ -1990,7 +2113,7 @@ export class AccionesInfraccionService {
    * Obtiene datos del Estado de Cuenta para la plantilla HTML del reporte.
    * SP: papeleta.sp_Imprime_EstCta_record (@buscar=0, @placa, @conductor, @dni, @estado)
    */
-  async obtenerDatosReporteEstadoCuenta(dto: ReporteEstadoCuentaDto): Promise<{ success: boolean; data?: any; message: string }> {
+  async obtenerDatosReporteEstadoCuenta(dto: ReporteEstadoCuentaDto): Promise<{ success: boolean; data?: any; nliqui?: string; message: string }> {
     try {
       let infracLimpia = (dto.ninfrac ?? '').replace(/\s+/g, '');
       const parts = infracLimpia.split('-');
@@ -2003,7 +2126,8 @@ export class AccionesInfraccionService {
       if (infracLimpia) {
         try {
           const estRes = await this.db.query(
-            `SELECT TOP 1 estado FROM caja.mrecibos (NOLOCK) WHERE num_docu = '${infracLimpia}'`,
+            `SELECT TOP 1 estado FROM caja.mrecibos (NOLOCK) WHERE num_docu = @numDocu`,
+            { numDocu: infracLimpia },
           );
           const estRow = estRes.recordset?.[0] as any;
           if (estRow && estRow.estado != null) {
@@ -2061,7 +2185,22 @@ export class AccionesInfraccionService {
       this.logger.log(
         `Reporte EstadoCuenta ([Caja].[sp_Imprime_EstCta_pape]): ${effectiveRows.length} filas para ninfrac=${dto.ninfrac} (codigo=${dto.codigo})`,
       );
-      return { success: true, data: effectiveRows, message: 'OK' };
+
+      let nliqui: string | undefined = undefined;
+      if (dto.generarLiquidacion && effectiveRows.length > 0) {
+        const liqResult = await this.registrarLiquidacion(
+          dto.codigo,
+          infracLimpia,
+          dto.usuario,
+          dto.idrecibo,
+          effectiveRows,
+        );
+        if (liqResult.success && liqResult.nliqui) {
+          nliqui = liqResult.nliqui;
+        }
+      }
+
+      return { success: true, data: effectiveRows, nliqui, message: 'OK' };
     } catch (error) {
       this.logger.error('Error al obtener datos de Estado de Cuenta:', error);
       return {
@@ -2594,7 +2733,9 @@ export class AccionesInfraccionService {
       const rows = result.recordset ?? [];
       this.logger.log(`[grabarCosta] result rows: ${JSON.stringify(rows)}`);
       const firstRow = rows[0] as Record<string, any> | undefined;
-      const msg = firstRow ? (firstRow.msg ?? firstRow[0] ?? 'Se grabó correctamente.') : 'Se grabó correctamente.';
+      const msg = firstRow
+        ? (firstRow.msg ?? Object.values(firstRow)[0] ?? 'Se grabó correctamente.')
+        : 'Se grabó correctamente.';
       return { success: true, message: String(msg) };
     } catch (error) {
       this.logger.error('Error al grabar costa:', error);

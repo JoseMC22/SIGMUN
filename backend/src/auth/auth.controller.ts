@@ -136,6 +136,7 @@ export class AuthController {
       user: {
         id: req.user.sub,
         name: req.user.name,
+        username: req.user.username,
         roles: req.user.roles,
         hostname: sessionData?.hostname ?? '',
       },

@@ -351,6 +351,9 @@ export const ReporteEstadoCuentaSchema = z.object({
   conductor: z.string().default(''),
   dni: z.string().default(''),
   estado: z.string().default(''),
+  usuario: z.string().default(''),
+  idrecibo: z.string().default(''),
+  generarLiquidacion: z.boolean().default(false),
 });
 
 export type ReporteEstadoCuentaDto = z.infer<typeof ReporteEstadoCuentaSchema>;

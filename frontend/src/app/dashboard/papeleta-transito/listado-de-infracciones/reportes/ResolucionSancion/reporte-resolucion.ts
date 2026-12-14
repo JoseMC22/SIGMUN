@@ -12,6 +12,7 @@ export interface DatosResolucion {
   detalleInfraccion?: string;
   placa?: string;
   nombreInfractor?: string;
+  dni?: string;
   direccionInfractor?: string;
   montoMuta?: number;
   montoEnLetras?: string;
@@ -31,7 +32,7 @@ export function construirHtmlReporteResolucion(
   const conValores = llenarPlantilla(plantilla.html, {
     nroResolucion: data.nroSancion || "00000",
     nombre: data.nombreInfractor || "-",
-    dni: data.direccionInfractor || "-",
+    dni: data.dni || "-",
     placa: data.placa || "-",
     nroPapeleta: data.nroPapeleta || "-",
     fechaPapeleta: data.fecAplicacion || "-",

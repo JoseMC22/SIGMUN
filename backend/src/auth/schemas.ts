@@ -44,6 +44,7 @@ export const sessionCheckSuccessSchema = z.object({
   user: z.object({
     id: z.string(),
     name: z.string(),
+    username: z.string().optional(),
     roles: z.array(z.string()),
     hostname: z.string().optional(),
   }),
