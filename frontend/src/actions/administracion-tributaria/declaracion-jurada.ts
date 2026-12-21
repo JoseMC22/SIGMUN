@@ -996,6 +996,45 @@ export async function generarLiquidacionDJAction(
   }
 }
 
+// ─── Eliminar Acogimiento (POST) ──────────────────────────
+// Soft-delete (estado = '2') of one acogimiento receipt. The backend
+// checks access code 01.01.43 and returns the legacy message.
+
+export async function eliminarAcogimientoAction(
+  idrecibo: string,
+): Promise<{ success: true; message: string } | { success: false; error: string }> {
+  try {
+    const response = await authFetch('/declaracion-jurada/estado-cuenta/eliminar-acogimiento', {
+      method: 'POST',
+      body: JSON.stringify({ idrecibo }),
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false as const,
+        error: errorData.error ?? errorData.message ?? `Error ${response.status}`,
+      };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return {
+        success: false as const,
+        error: result.error ?? 'Error al intentar eliminar Acogimiento.',
+      };
+    }
+    const data = result.data ?? result;
+    return {
+      success: true as const,
+      message: String(data.message ?? 'Se Eliminó correctamente el(los) Acogimiento(s).'),
+    };
+  } catch (error) {
+    return {
+      success: false as const,
+      error: `Error al intentar eliminar Acogimiento: ${error instanceof Error ? error.message : 'Error de conexión'}`,
+    };
+  }
+}
+
 // ─── Reporte Liquidación (GET) ────────────────────────────
 
 export async function getLiquidacionReporteAction(
@@ -3352,6 +3391,59 @@ export async function getPredioDataAction(
     const result = await response.json();
     if (!result.success) return { success: false as const, error: result.error ?? 'Error al cargar los datos del predio.' };
     return { success: true as const, data: result.data };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+// ─── Ver Detalle VT (GET) ─────────────────────────────────
+// legacy: Rentascaja/verdetallevt → [Rentas].[SP_Dvalores] msquery 7/1/2.
+
+export interface DetalleVtRow {
+  /** false = fila padre (checkbox); true = fila hija oculta de su grupo. */
+  isChild: boolean;
+  periodo: string;
+  insoluto: number;
+  reajuste: number;
+  costoEmision: number;
+  mora: number;
+  total: number;
+  /** Id de grupo (msquery=1 col [8] anio): agrupa a la fila con su padre. */
+  groupId: string;
+}
+
+export interface DetalleVtData {
+  documento: string;
+  codigo: string;
+  contribuyente: string;
+  cargo: string;
+  fechaRegistro: string;
+  montoTotal: number;
+  detalles: DetalleVtRow[];
+}
+
+export async function getDetalleVTAction(
+  idrecibo: string,
+): Promise<{ success: true; data: DetalleVtData } | { success: false; error: string }> {
+  try {
+    const response = await authFetch(
+      `/declaracion-jurada/estado-cuenta/detalle-vt?idrecibo=${encodeURIComponent(idrecibo)}`,
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false as const,
+        error: errorData.error ?? errorData.message ?? `Error ${response.status}`,
+      };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return {
+        success: false as const,
+        error: result.error ?? 'Error al obtener el detalle del valor.',
+      };
+    }
+    return { success: true as const, data: result.data ?? result };
   } catch (error) {
     return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
   }

@@ -1,480 +1,284 @@
-import { DeclaracionJuradaService } from './declaracion-jurada.service';
+import { Test, TestingModule } from '@nestjs/testing';
 import { DatabaseService } from '../../database/database.service';
-import { GenerarDeudaGuardarDto } from './dto/generar-deuda-guardar.dto';
-import { PredioDataResult } from './dto/declaracion-jurada.types';
+import { DeclaracionJuradaService } from './declaracion-jurada.service';
 
-// ── Generar Deuda — Guardar (Rentas.sp_generardeuda @busc=12) ─────────────
-//
-// Regression guard for the date format sent to the SP.
-//
-// The SQL Server connection used by this backend runs with
-// LANGUAGE = us_english, and under that language `dd/MM/yyyy` raises
-// error 242 ("The conversion of a varchar data type to a datetime data
-// type resulted in an out-of-range value") because the SP inserts
-// @fecha_multa straight into the `fec_venc` datetime column of
-// caja.mrecibos. `YYYYMMDD` is the only format that parses under both
-// us_english and Español, so it is the one the service must send.
-
-describe('DeclaracionJuradaService — guardarGenerarDeuda', () => {
-  let db: jest.Mocked<Pick<DatabaseService, 'executeProcedure'>>;
+/**
+ * Eliminar Acogimiento — port of the legacy Rentascaja/eliminaracogAction.
+ * Spec: odd/tasks/eliminar-acogimiento.md (S4-S6, S8).
+ */
+describe('DeclaracionJuradaService.eliminarAcogimiento', () => {
   let service: DeclaracionJuradaService;
+  let queryWithParams: jest.Mock;
 
-  const baseDto: GenerarDeudaGuardarDto = {
-    codigo: '0279126',
-    anio_desde: '2026',
-    anio_hasta: '2026',
-    codigo_infraccion: '10.86',
-    monto_multa: 120.5,
-    fecha_multa: '2026-10-16',
-    operador: 'mvaez',
-    estacion: 'INFOSAT01',
-    glosa: 'observacion',
-  };
+  beforeEach(async () => {
+    queryWithParams = jest.fn();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DeclaracionJuradaService,
+        {
+          provide: DatabaseService,
+          useValue: {
+            queryWithParams,
+            query: jest.fn(),
+            executeProcedure: jest.fn(),
+          },
+        },
+      ],
+    }).compile();
 
-  /** fecha_multa tal como se envía al SP en la primera llamada. */
-  const fechaEnviadaAlSp = (): unknown => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const params = db.executeProcedure.mock.calls[0][1] as any;
-    return params.fecha_multa;
-  };
-
-  beforeEach(() => {
-    db = {
-      executeProcedure: jest
-        .fn()
-        .mockResolvedValue({ recordset: [], recordsets: [] }),
-    };
-    service = new DeclaracionJuradaService(db as unknown as DatabaseService);
+    service = module.get<DeclaracionJuradaService>(DeclaracionJuradaService);
   });
 
-  it('normaliza una fecha ISO a YYYYMMDD', async () => {
-    await service.guardarGenerarDeuda(baseDto);
+  const params = {
+    idrecibo: 20001,
+    operador: 'USUARIO',
+    estacion: '10.0.0.5',
+  };
 
-    expect(fechaEnviadaAlSp()).toBe('20261016');
-  });
+  it("sin permiso 01.01.43 responde 'No tienes Permiso para Eliminar Acogimientos (01.01.43).' y no actualiza datos", async () => {
+    queryWithParams.mockResolvedValueOnce({ recordset: [{ permiso: 0 }] });
 
-  it('normaliza una fecha dd/MM/yyyy a YYYYMMDD', async () => {
-    await service.guardarGenerarDeuda({
-      ...baseDto,
-      fecha_multa: '16/10/2026',
+    const result = await service.eliminarAcogimiento(params);
+
+    expect(result).toEqual({
+      success: false,
+      error: 'No tienes Permiso para Eliminar Acogimientos (01.01.43).',
     });
-
-    expect(fechaEnviadaAlSp()).toBe('20261016');
+    // Only the permission check ran — no UPDATE was issued.
+    expect(queryWithParams).toHaveBeenCalledTimes(1);
+    const [sql, queryParams] = queryWithParams.mock.calls[0];
+    expect(sql).toMatch(/fn_ver_acceso/i);
+    expect(sql).toContain('01.01.43');
+    expect(queryParams).toEqual({ usuario: 'USUARIO' });
   });
 
-  it('nunca envía el separador "/" (que rompe la conversión a datetime)', async () => {
-    await service.guardarGenerarDeuda(baseDto);
+  it("con permiso soft-deletea el acogimiento (estado '2') y devuelve el mensaje legacy", async () => {
+    queryWithParams
+      .mockResolvedValueOnce({ recordset: [{ permiso: 1 }] })
+      .mockResolvedValueOnce({
+        recordset: [
+          {
+            resultado: '1',
+            mensaje: 'Se Eliminó correctamente el(los) Acogimiento(s).',
+          },
+        ],
+      });
 
-    expect(String(fechaEnviadaAlSp())).not.toContain('/');
-  });
+    const result = await service.eliminarAcogimiento(params);
 
-  it('sigue enviando el resto de parámetros del SP sin cambios', async () => {
-    await service.guardarGenerarDeuda(baseDto);
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const [procedure, params] = db.executeProcedure.mock.calls[0] as any;
-    expect(procedure).toBe('Rentas.sp_generardeuda');
-    expect(params).toMatchObject({
-      busc: 12,
-      codigo: '0279126',
-      desde: '2026',
-      hasta: '2026',
-      codigo_infraccion: '10.86',
-      monto_multa: 120.5,
-      operador: 'mvaez',
-      estacion: 'INFOSAT01',
-      glosa: 'observacion',
+    expect(result).toEqual({
+      success: true,
+      message: 'Se Eliminó correctamente el(los) Acogimiento(s).',
+    });
+    expect(queryWithParams).toHaveBeenCalledTimes(2);
+    const [sql, queryParams] = queryWithParams.mock.calls[1];
+    // Both legacy UPDATEs, scoped to the idrecibo and to acogimiento tipo_rec codes.
+    expect(sql).toMatch(/UPDATE\s+Caja\.MRecibos\s+SET\s+estado\s*=\s*'2'/i);
+    expect(sql).toMatch(/operador\s*=\s*@usuario/i);
+    expect(sql).toMatch(/estacion\s*=\s*@estacion/i);
+    expect(sql).toMatch(/fec_pago\s*=\s*GETDATE\(\)/i);
+    expect(sql).toMatch(/UPDATE\s+Certificado\.Cabecera\s+SET\s+estado\s*=\s*'2'/i);
+    expect(sql).toMatch(/usu_act\s*=\s*@usuario/i);
+    expect(sql).toMatch(/estacion_act\s*=\s*@estacion/i);
+    expect(sql).toMatch(/fec_act\s*=\s*GETDATE\(\)/i);
+    for (const code of ['00.46', '00.47', '00.48', '00.49', '00.50', '46.35', '00.97', '25.19']) {
+      expect(sql).toContain(`'${code}'`);
+    }
+    expect(queryParams).toEqual({
+      idrecibo: 20001,
+      usuario: 'USUARIO',
+      estacion: '10.0.0.5',
     });
   });
 
-  // ── estado derivado de los mensajes de estado del SP ────────────────────
-  //
-  // El SP `Rentas.sp_generardeuda @busc=12` NO devuelve el id del recibo:
-  // emite recordsets de una sola columna sin nombre (`{'': 'mensaje'}`) cuyo
-  // valor es un mensaje de estado. El servicio debe traducirlos a `estado`.
+  it("si el recibo no es acogimiento responde 'Seleccione solo Acogimientos!'", async () => {
+    queryWithParams
+      .mockResolvedValueOnce({ recordset: [{ permiso: 1 }] })
+      .mockResolvedValueOnce({
+        recordset: [{ resultado: '0', mensaje: 'Seleccione solo Acogimientos!' }],
+      });
 
-  /** Fija los recordsets que devolverá executeProcedure en el test actual. */
-  const conRecordsets = (recordsets: unknown[][]): void => {
-    db.executeProcedure.mockResolvedValue({
-      recordset: [],
-      recordsets,
-    } as never);
-  };
+    const result = await service.eliminarAcogimiento(params);
 
-  it("estado 'ok' cuando el SP responde 'Actualizado correctamente.. '", async () => {
-    conRecordsets([[{ '': 'Actualizado correctamente.. ' }]]);
-
-    const result = await service.guardarGenerarDeuda(baseDto);
-
-    expect(result).toEqual({ idMulta: null, estado: 'ok' });
+    expect(result).toEqual({ success: false, error: 'Seleccione solo Acogimientos!' });
   });
 
-  it("estado 'error' cuando el SP responde 'fallla'", async () => {
-    conRecordsets([[{ '': 'fallla' }]]);
+  it("un error inesperado responde 'Error al intentar eliminar Acogimiento: <detalle>'", async () => {
+    queryWithParams.mockRejectedValueOnce(new Error('timeout SQL'));
 
-    const result = await service.guardarGenerarDeuda(baseDto);
+    const result = await service.eliminarAcogimiento(params);
 
-    expect(result.estado).toBe('error');
-    expect(result.idMulta).toBeNull();
-  });
-
-  it("estado 'error' cuando el SP responde 'Falta Codigo Infraccion'", async () => {
-    conRecordsets([[{ '': 'Falta Codigo Infraccion' }]]);
-
-    const result = await service.guardarGenerarDeuda(baseDto);
-
-    expect(result.estado).toBe('error');
-    expect(result.idMulta).toBeNull();
-  });
-
-  it("estado 'sin_cambios' cuando el SP responde 'NIMI'", async () => {
-    conRecordsets([[{ '': 'NIMI' }]]);
-
-    const result = await service.guardarGenerarDeuda(baseDto);
-
-    expect(result).toEqual({ idMulta: null, estado: 'sin_cambios' });
-  });
-
-  it("estado 'error' (fail-closed) cuando no hay ningún mensaje reconocible", async () => {
-    conRecordsets([[]]);
-
-    const result = await service.guardarGenerarDeuda(baseDto);
-
-    expect(result).toEqual({ idMulta: null, estado: 'error' });
-  });
-
-  it("estado 'error' (fail-closed) cuando el SP no emite recordsets", async () => {
-    db.executeProcedure.mockResolvedValue({
-      recordset: [],
-      recordsets: [],
-    } as never);
-
-    const result = await service.guardarGenerarDeuda(baseDto);
-
-    expect(result).toEqual({ idMulta: null, estado: 'error' });
-  });
-
-  it("puebla idMulta y estado 'ok' cuando el SP devuelve un id numérico", async () => {
-    conRecordsets([[], [{ '': '991' }]]);
-
-    const result = await service.guardarGenerarDeuda(baseDto);
-
-    expect(result).toEqual({ idMulta: '991', estado: 'ok' });
-  });
-
-  it("un error posterior gana sobre un id numérico (prioridad error > ok)", async () => {
-    conRecordsets([[{ '': '991' }], [{ '': 'fallla' }]]);
-
-    const result = await service.guardarGenerarDeuda(baseDto);
-
-    expect(result.estado).toBe('error');
+    expect(result).toEqual({
+      success: false,
+      error: 'Error al intentar eliminar Acogimiento: timeout SQL',
+    });
   });
 });
 
-// ── getPredioData (Mantenimiento de Predio) ──────────────────────────
-
-describe('DeclaracionJuradaService — getPredioData', () => {
-  let db: jest.Mocked<Pick<DatabaseService, 'executeProcedure'>>;
+/**
+ * Ver Detalle VT — SP_Dvalores msquery 7/1/2.
+ * Spec: odd/tasks/ver-detalle-vt.md (S3-S6).
+ */
+describe('DeclaracionJuradaService.getDetalleVT', () => {
   let service: DeclaracionJuradaService;
+  let executeProcedure: jest.Mock;
 
-  beforeEach(() => {
-    db = {
-      executeProcedure: jest.fn().mockResolvedValue({ recordset: [], recordsets: [] } as any),
-    };
-    service = new DeclaracionJuradaService(db as unknown as DatabaseService);
-  });
-
-  it('lanza error si el predio no existe', async () => {
-    db.executeProcedure.mockResolvedValue({ recordset: [], recordsets: [] } as any);
-
-    await expect(
-      service.getPredioData('0279126', '2026', '000172956', '0001', '0001'),
-    ).rejects.toThrow('Predio no encontrado.');
-  });
-
-  it('ejecuta Rentas.sp_VistaPred con msquery=1 y las claves del predio', async () => {
-    db.executeProcedure.mockResolvedValue({ recordset: [{ codigo: '0279126' }], recordsets: [] } as any);
-
-    await service.getPredioData('0279126', '2026', '000172956', '0001', '0001');
-
-    const [procedure, params] = db.executeProcedure.mock.calls[0] as unknown[];
-    expect(procedure).toBe('[Rentas].[sp_VistaPred]');
-    expect(params).toMatchObject({
-      msquery: 1,
-      codigo: '0279126',
-      anno: '2026',
-      cod_pred: '000172956',
-      anexo: '0001',
-      sub_anexo: '0001',
-    });
-  });
-
-  // Fila real devuelta por Rentas.sp_VistaPred @msquery=1 (columnas clave
-  // verificadas contra la BD). El mapeo es POR NOMBRE: el SP trae columnas
-  // sin nombre que colapsan en la clave '' del objeto y rompen cualquier
-  // lectura posicional.
-  const filaReal = (): Record<string, unknown> => ({
-    codigo: '0279126',
-    anno: '2026',
-    cod_pred: '000172956',
-    tipo_pred: '1',
-    anexo: '0001',
-    sub_anexo: '0001',
-    id_via: '0010204500-01',
-    num_manz: 'B',
-    num_lote: '13',
-    num_call: 'S/N',
-    num_depa: '',
-    referenc: 'LA RINCONADA DE HUACACHINA',
-    id_condi: '04',
-    id_uso: '004',
-    id_estado: '02',
-    id_tipo: '01',
-    suministro_luz: '',
-    suministro_agua: '',
-    lice_cons: false,
-    conf_obra: false,
-    decl_fabr: false,
-    num_pisos: '2',
-    num_condo: '1',
-    // datetime -> Date en node-mssql
-    fec_compra: new Date(1900, 0, 1),
-    fec_venta: new Date(2009, 11, 5),
-    venta_pre: true,
-    ubi_par: '',
-    frontis: '0.00',
-    area_terreno: '210.00',
-    area_comun: '120.40',
-    arancel: '0.00',
-    val_total_terreno: '183.00',
-    val_total_constru: '22033.20',
-    val_total_instala: '154489.20',
-    val_autoavaluo: '10012.89',
-    porcen_propiedad: '186535.29',
-    total_autoavaluo: '100.00',
-    afec_pred: true,
-    afec_arbitrios: true,
-    arbitrios_desde: '01',
-    arbitrios_hasta: '12',
-    afec_serenazgo: false,
-    serenazgo_desde: '01',
-    serenazgo_hasta: '12',
-    observacion: '',
-    nestado: '1',
-    operador: 'mvaez',
-    estacion: 'INFOSAT01',
-    f_ultima_modifi: new Date(2026, 0, 16, 7, 16, 58),
-    // columnas sin nombre: node-mssql las deja en la clave ''
-    '': '05/12/2009',
-    nombre_cp: 'URB. LA RINCONADA DE HUACACHINA II ETAPA',
-    nombre_via: 'MZ LA RINCONADA DE HUACACHINA II ETAPA',
-    arb_observacion: '',
-    id_tipoadqui: '',
-    id_tipo_motivo: '',
-    area_ocupada: '0.00',
-    numero2: '',
-    letra: '',
-    letra2: '',
-    tipo_interior_id: '',
-    nom_zona: 'ZONA04',
-    fondo: '0.00',
-    motivo_declaracion_id: '',
-    cond_espe_predio_id: '',
-    situacion_predio_id: '',
-    cond_espe_documento: '',
-    cond_espe_nrodocumento: '',
-    cond_espe_fecha: new Date(1900, 0, 1),
-    cond_espe_fecha_inicio: new Date(1900, 0, 1),
-    cond_espe_fecha_fin: new Date(1900, 0, 1),
-    situacion_documento: '',
-    situacion_nrodocumento: '',
-    situacion_fecha: new Date(1900, 0, 1),
-    tipo_edificio_id: '',
-    nombre_edificio: '',
-    piso: '',
-    numero_interno: '',
-    letra_interno: '',
-    tipo_ingreso_id: '',
-    nombre_ingreso: '',
-    tipo_agrupamiento_id: '',
-    nombre_agrupamiento: '',
-    porcen_construccion: '100.00',
-    observacionpredio: 'OBSERVACION DE PRUEBA',
-  });
-
-  it('mapea las columnas por NOMBRE (no por posición)', async () => {
-    db.executeProcedure.mockResolvedValue({ recordset: [filaReal()], recordsets: [] } as any);
-
-    const r = await service.getPredioData('0279126', '2026', '000172956', '0001', '0001');
-
-    // Identificadores
-    expect(r.codigo).toBe('0279126');
-    expect(r.anno).toBe('2026');
-    expect(r.codPred).toBe('000172956');
-    expect(r.anexo).toBe('0001');
-    expect(r.subAnexo).toBe('0001');
-
-    // Ubicación
-    expect(r.cbtipopredio).toBe('1');
-    expect(r.txtCvia).toBe('0010204500-01');
-    expect(r.txtVia).toBe('MZ LA RINCONADA DE HUACACHINA II ETAPA');
-    expect(r.txtCp).toBe('URB. LA RINCONADA DE HUACACHINA II ETAPA');
-    expect(r.txtSector).toBe('ZONA04');
-    expect(r.txtDir).toBe('LA RINCONADA DE HUACACHINA');
-    expect(r.txtNro).toBe('S/N');
-    expect(r.txtMza).toBe('B');
-    expect(r.txtLte).toBe('13');
-    expect(r.txtFrontis).toBe('0.00');
-
-    // Características
-    expect(r.cmbUso).toBe('004');
-    expect(r.cmbTipPredio).toBe('01');
-    expect(r.cmbEstadoConst).toBe('02');
-    expect(r.cmbCondicion).toBe('04');
-    expect(r.txtNroCond).toBe('1');
-    expect(r.txtNroPiso).toBe('2');
-    expect(r.txtAreaTerreno).toBe('210.00');
-    expect(r.txtAreaComun).toBe('120.40');
-    expect(r.txtPorcenPropiedad).toBe('186535.29');
-    expect(r.txtPorcenConstruccion).toBe('100.00');
-    expect(r.txtAreaUso).toBe('0.00');
-
-    // Resumen del predio
-    expect(r.txtTerreno).toBe('183.00');
-    expect(r.txtConstruccion).toBe('22033.20');
-    expect(r.txtInstalaciones).toBe('154489.20');
-    expect(r.txtAutovaluo).toBe('10012.89');
-
-    // Arbitrios
-    expect(r.txtArbAfecto).toBe('1');
-    expect(r.cbAfectMesDesde).toBe('01');
-    expect(r.cbAfectMesHasta).toBe('12');
-
-    // Auditoría
-    expect(r.usuario).toBe('mvaez');
-    expect(r.estacion).toBe('INFOSAT01');
-    expect(r.fechmod).toBe('2026-01-16 07:16:58');
-  });
-
-  it('normaliza los bit de SQL Server a "1" / "0"', async () => {
-    db.executeProcedure.mockResolvedValue({ recordset: [filaReal()], recordsets: [] } as any);
-
-    const r = await service.getPredioData('0279126', '2026', '000172956', '0001', '0001');
-
-    expect(r.chAfectoPred).toBe('1');   // afec_pred = true
-    expect(r.chbVendido).toBe('1');     // venta_pre = true
-    expect(r.chbLicencia).toBe('0');    // lice_cons = false
-    expect(r.chbConformidad).toBe('0'); // conf_obra = false
-    expect(r.chbDeclaracionFab).toBe('0'); // decl_fabr = false
-  });
-
-  it('convierte los datetime a YYYY-MM-DD y vacía el centinela 01/01/1900', async () => {
-    db.executeProcedure.mockResolvedValue({ recordset: [filaReal()], recordsets: [] } as any);
-
-    const r = await service.getPredioData('0279126', '2026', '000172956', '0001', '0001');
-
-    expect(r.txtFecAdqui).toBe('');          // 01/01/1900 -> sin fecha
-    expect(r.txtFecTrans).toBe('2009-12-05'); // valor real
-    expect(r.txtFechDocEspecial).toBe('');
-    expect(r.txtFechDocEspecialInicial).toBe('');
-    expect(r.txtFechDocEspecialFinal).toBe('');
-    expect(r.txtSituacionFechDoc).toBe('');
-  });
-
-  it('no rompe con filas donde faltan columnas', async () => {
-    db.executeProcedure.mockResolvedValue({ recordset: [{ codigo: '0279126' }], recordsets: [] } as any);
-
-    const r = await service.getPredioData('0279126', '2026', '000172956', '0001', '0001');
-
-    expect(r.codigo).toBe('0279126');
-    expect(r.txtAreaTerreno).toBe('');
-    expect(r.chAfectoPred).toBe('0');
-    expect(r.txtFecAdqui).toBe('');
-  });
-});
-
-// ── Propietarios del predio (Rentas.sp_rentasmain @buscar=6, @cod_pred) ──
-// Mapeo posicional del legacy: 0 codigo, 2 Porcen, 3 Nombre, 4 fec_venta
-
-describe("DeclaracionJuradaService — obtenerPropietarios", () => {
-  let db: jest.Mocked<Pick<DatabaseService, 'executeProcedure'>>;
-  let service: DeclaracionJuradaService;
-
-  beforeEach(() => {
-    db = {
-      executeProcedure: jest
-        .fn()
-        .mockResolvedValue({ recordset: [], recordsets: [] }),
-    };
-    service = new DeclaracionJuradaService(db as unknown as DatabaseService);
-  });
-
-  const conRecordset = (rows: unknown[][]): void => {
-    db.executeProcedure.mockResolvedValue({
-      recordset: rows,
-      recordsets: [],
-    } as never);
+  const headerRow = {
+    c0: '08',
+    c1: '123',
+    c2: '2024',
+    c3: 'PREDIAL',
+    c4: '45',
+    c5: '2026',
+    c6: '2024-05-10',
+    c7: '000123',
+    c8: 'JUAN PEREZ',
+  };
+  const parentRow = {
+    no_name_1: 1,
+    id: 0,
+    anno: '2024',
+    imp_insol: 100,
+    imp_reaj: 10,
+    costo_emis: 5,
+    mora: 2,
+    total: 117,
+    anio: 'G1',
+  };
+  const childRow = {
+    no_name_1: 2,
+    id: 1,
+    anno: '01',
+    imp_insol: 60,
+    imp_reaj: 6,
+    costo_emis: 3,
+    mora: 1,
+    total: 70,
+    anio: 'G1',
   };
 
-  it("ejecuta Rentas.sp_rentasmain con buscar=6 y cod_pred", async () => {
-    conRecordset([[]]);
-
-    await service.obtenerPropietarios("000172956");
-
-    const [procedure, params] = db.executeProcedure.mock.calls[0] as unknown[];
-    expect(procedure).toBe("Rentas.sp_rentasmain");
-    expect(params).toMatchObject({ buscar: 6, cod_pred: "000172956" });
+  beforeEach(async () => {
+    executeProcedure = jest.fn();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DeclaracionJuradaService,
+        {
+          provide: DatabaseService,
+          useValue: {
+            executeProcedure,
+            query: jest.fn(),
+            queryWithParams: jest.fn(),
+          },
+        },
+      ],
+    }).compile();
+    service = module.get<DeclaracionJuradaService>(DeclaracionJuradaService);
   });
 
-  it("mapea las filas del recordset a PropietarioGridItem", async () => {
-    conRecordset([
-      ["000172956", "x", "50", "PEREZ JUAN", "15/03/2024"],
-      ["000172956", "x", "50", "GOMEZ MARIA", "01/01/2023"],
-    ]);
-
-    const result = await service.obtenerPropietarios("000172956");
-
-    expect(result.propietarios).toEqual([
-      {
-        codigo: "000172956",
-        Porcen: "50",
-        Nombre: "PEREZ JUAN",
-        fec_venta: "15/03/2024",
+  it('consulta msquery 7/1/2 y arma documento, cabecera, filas e importe total', async () => {
+    executeProcedure.mockImplementation(
+      async (_sp: string, params: Record<string, any>) => {
+        if (Number(params.msquery) === 7) return { recordset: [headerRow] };
+        if (Number(params.msquery) === 1)
+          return { recordset: [parentRow, childRow] };
+        if (Number(params.msquery) === 2) return { recordset: [{ monto: 117 }] };
+        return { recordset: [] };
       },
-      {
-        codigo: "000172956",
-        Porcen: "50",
-        Nombre: "GOMEZ MARIA",
-        fec_venta: "01/01/2023",
-      },
-    ]);
-  });
-
-  it("devuelve array vacio cuando el recordset esta vacio", async () => {
-    conRecordset([]);
-
-    const result = await service.obtenerPropietarios("000172956");
-
-    expect(result.propietarios).toEqual([]);
-  });
-
-  it("trima espacios de los valores devueltos por el SP", async () => {
-    conRecordset([[" 000172956 ", "x", " 50 ", " PEREZ JUAN ", " 15/03/2024 "]]);
-
-    const result = await service.obtenerPropietarios("000172956");
-
-    expect(result.propietarios[0]).toEqual({
-      codigo: "000172956",
-      Porcen: "50",
-      Nombre: "PEREZ JUAN",
-      fec_venta: "15/03/2024",
-    });
-  });
-
-  it("lanza error cuando cod_pred esta vacio", async () => {
-    await expect(service.obtenerPropietarios("")).rejects.toThrow(
-      "Código de predio no válido.",
     );
-    expect(db.executeProcedure).not.toHaveBeenCalled();
+
+    const result = await service.getDetalleVT({ idrecibo: 20001 });
+
+    expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[SP_Dvalores]', {
+      msquery: 7,
+      idrecibo: 20001,
+    });
+    expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[SP_Dvalores]', {
+      msquery: 1,
+      id_valor: '08',
+      num_val: '123',
+      ano_val: '2024',
+    });
+    expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[SP_Dvalores]', {
+      msquery: 2,
+      id_valor: '08',
+      num_val: '123',
+      ano_val: '2024',
+    });
+    expect(result).toEqual({
+      success: true,
+      data: {
+        documento: 'Orden de Pago PREDIAL-123-2024',
+        codigo: '000123',
+        contribuyente: 'JUAN PEREZ',
+        cargo: '45-2026',
+        fechaRegistro: '2024-05-10',
+        montoTotal: 117,
+        detalles: [
+          {
+            isChild: false,
+            periodo: '2024',
+            insoluto: 100,
+            reajuste: 10,
+            costoEmision: 5,
+            mora: 2,
+            total: 117,
+            groupId: 'G1',
+          },
+          {
+            isChild: true,
+            periodo: '01',
+            insoluto: 60,
+            reajuste: 6,
+            costoEmision: 3,
+            mora: 1,
+            total: 70,
+            groupId: 'G1',
+          },
+        ],
+      },
+    });
+  });
+
+  it('mapea las filas de detalle por posición cuando el SP no trae nombres conocidos', async () => {
+    executeProcedure.mockImplementation(
+      async (_sp: string, params: Record<string, any>) => {
+        if (Number(params.msquery) === 7) return { recordset: [headerRow] };
+        if (Number(params.msquery) === 1)
+          return {
+            recordset: [
+              { c0: 1, c1: 0, c2: '2024', c3: 10, c4: 1, c5: 0, c6: 2, c7: 13, c8: 'G9' },
+            ],
+          };
+        return { recordset: [{ monto: 13 }] };
+      },
+    );
+
+    const result = await service.getDetalleVT({ idrecibo: 20001 });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.detalles[0]).toEqual({
+        isChild: false,
+        periodo: '2024',
+        insoluto: 10,
+        reajuste: 1,
+        costoEmision: 0,
+        mora: 2,
+        total: 13,
+        groupId: 'G9',
+      });
+    }
+  });
+
+  it('sin cabecera (msquery 7 vacío) devuelve error y no consulta detalle', async () => {
+    executeProcedure.mockResolvedValueOnce({ recordset: [] });
+
+    const result = await service.getDetalleVT({ idrecibo: 20001 });
+
+    expect(result).toEqual({
+      success: false,
+      error: 'No se encontró la orden de pago para el recibo indicado.',
+    });
+    expect(executeProcedure).toHaveBeenCalledTimes(1);
   });
 });

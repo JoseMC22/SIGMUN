@@ -1,4 +1,5 @@
-import { Controller, Post, Get, Param, Query, Body, UseGuards, BadRequestException } from '@nestjs/common';
+import { Controller, Post, Get, Param, Query, Body, Req, UseGuards, BadRequestException } from '@nestjs/common';
+import type { Request } from 'express';
 import { ZodError } from 'zod';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import {
@@ -73,6 +74,15 @@ import {
   GenerarLiquidacionDJSchema,
   GenerarLiquidacionDJDto,
 } from './dto/estado-cuenta-liquidacion.dto';
+import {
+  EliminarAcogimientoSchema,
+  EliminarAcogimientoDto,
+} from './dto/eliminar-acogimiento.dto';
+import {
+  DetalleVtSchema,
+  DetalleVtDto,
+  DetalleVtResult,
+} from './dto/detalle-vt.dto';
 import {
   CondicionConvenioSchema,
   CondicionConvenioDto,
@@ -610,6 +620,83 @@ export class DeclaracionJuradaController {
             : 'Error al generar la liquidación.',
       };
     }
+  }
+
+  // ── Estado de Cuenta (modal): Eliminar Acogimiento ─────
+  // Legacy Rentascaja/eliminaracog: soft-delete (estado = '2'), gated by
+  // access code 01.01.43. Operator comes from the JWT; station is the client IP.
+
+  @Post('estado-cuenta/eliminar-acogimiento')
+  async eliminarAcogimiento(
+    @Body() dto: EliminarAcogimientoDto,
+    @Req() req: Request & { user?: { username?: string } },
+  ): Promise<
+    { success: true; data: { message: string } } | { success: false; error: string }
+  > {
+    let parsed: EliminarAcogimientoDto;
+    try {
+      parsed = EliminarAcogimientoSchema.parse(dto);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      const forwarded = req.headers['x-forwarded-for'];
+      const forwardedIp = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
+        ?.split(',')[0]
+        ?.trim();
+      const estacion = forwardedIp || req.ip || req.socket?.remoteAddress || '';
+      const operador = (req.user?.username || '').toUpperCase();
+      const result = await this.service.eliminarAcogimiento({
+        idrecibo: parsed.idrecibo,
+        operador,
+        estacion,
+      });
+      if (!result.success) {
+        return { success: false, error: result.error };
+      }
+      return { success: true, data: { message: result.message } };
+    } catch (error) {
+      return {
+        success: false,
+        error: `Error al intentar eliminar Acogimiento: ${
+          error instanceof Error ? error.message : 'Error desconocido'
+        }`,
+      };
+    }
+  }
+
+  // ── Estado de Cuenta (modal): Ver Detalle VT (legacy verdetallevt) ─────
+  @Get('estado-cuenta/detalle-vt')
+  async getDetalleVT(
+    @Query() query: unknown,
+  ): Promise<DetalleVtResult> {
+    let parsed: DetalleVtDto;
+    try {
+      parsed = DetalleVtSchema.parse(query);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    return this.service.getDetalleVT(parsed);
   }
 
   // ── Estado de Cuenta (modal): Reporte Liquidación ───────
