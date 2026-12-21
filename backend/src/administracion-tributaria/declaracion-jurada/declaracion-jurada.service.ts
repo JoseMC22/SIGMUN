@@ -71,12 +71,21 @@ import { DeudaConsolidadoDto } from './dto/deuda-consolidado.dto';
 import { GenerarDeudaConceptoDto } from './dto/generar-deuda-concepto.dto';
 import { GenerarDeudaGuardarDto } from './dto/generar-deuda-guardar.dto';
 import { GenerarLiquidacionDJDto } from './dto/estado-cuenta-liquidacion.dto';
+import {
+  EliminarAcogimientoParams,
+  EliminarAcogimientoResult,
+} from './dto/eliminar-acogimiento.dto';
 import { GuardarContribuyenteDto } from './dto/guardar-contribuyente.dto';
 import { GuardarRepresentanteDto } from './dto/guardar-representante.dto';
 import { VincularRepresentanteDto } from './dto/vincular-representante.dto';
 import { EliminarContribuyenteDto } from './dto/eliminar-contribuyente.dto';
 import { EliminarRepresentanteDto } from './dto/eliminar-representante.dto';
 import type { SimuladoConvenioDto, GenerarConvenioDto } from './dto/fraccionar.dto';
+import {
+  DetalleVtDto,
+  DetalleVtResult,
+  DetalleVtRow,
+} from './dto/detalle-vt.dto';
 import { GuardarHojaResumenDto } from './dto/guardar-hoja-resumen.dto';
 import { GuardarPredioDto } from './dto/guardar-predio.dto';
 import type {
@@ -1264,6 +1273,88 @@ export class DeclaracionJuradaService {
   }
 
   // ── Generar Liquidación DJ (Estado de Cuenta modal) ─────────────────
+
+  // ── Estado de Cuenta: "Eliminar Acog." (legacy Rentascaja/eliminaracog) ──
+  // Soft-deletes (estado = '2') an acogimiento receipt. Access is gated by
+  // the legacy DB function [Acceso].[fn_ver_acceso](usuario, '01.01.43') and
+  // the UPDATE is restricted to the legacy acogimiento tipo_rec codes.
+  async eliminarAcogimiento(
+    params: EliminarAcogimientoParams,
+  ): Promise<EliminarAcogimientoResult> {
+    const { idrecibo, operador, estacion } = params;
+    try {
+      const permisoResult = await this.db.queryWithParams<{ permiso: number | string }>(
+        "SELECT [Acceso].[fn_ver_acceso](@usuario, '01.01.43') AS permiso",
+        { usuario: operador },
+      );
+      const permisoRow = permisoResult.recordset?.[0];
+      const permiso = Number(permisoRow?.permiso ?? 0);
+      if (permiso !== 1) {
+        return {
+          success: false,
+          error: 'No tienes Permiso para Eliminar Acogimientos (01.01.43).',
+        };
+      }
+
+      // Legacy parity: both UPDATEs ran back-to-back; here they run in one
+      // transaction (XACT_ABORT ON) so Cabecera never diverges from MRecibos.
+      const script = `
+        SET XACT_ABORT ON;
+        DECLARE @afectados INT = 0;
+        BEGIN TRY
+          BEGIN TRANSACTION;
+          UPDATE Caja.MRecibos
+          SET estado = '2', operador = @usuario, estacion = @estacion, fec_pago = GETDATE()
+          WHERE idrecibo = @idrecibo
+            AND tipo_rec IN ('00.46','00.47','00.48','00.49','00.50','46.35','00.97','25.19');
+          SET @afectados = @@ROWCOUNT;
+          IF @afectados > 0
+          BEGIN
+            UPDATE Certificado.Cabecera
+            SET estado = '2', usu_act = @usuario, estacion_act = @estacion, fec_act = GETDATE()
+            WHERE idrecibo = @idrecibo;
+          END
+          COMMIT TRANSACTION;
+          IF @afectados > 0
+            SELECT '1' AS resultado, 'Se Eliminó correctamente el(los) Acogimiento(s).' AS mensaje;
+          ELSE
+            SELECT '0' AS resultado, 'Seleccione solo Acogimientos!' AS mensaje;
+        END TRY
+        BEGIN CATCH
+          IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+          SELECT '0' AS resultado, ERROR_MESSAGE() AS mensaje;
+        END CATCH
+      `;
+
+      const result = await this.db.queryWithParams<{
+        resultado: string;
+        mensaje: string;
+      }>(script, { idrecibo, usuario: operador, estacion });
+      const first = result.recordset?.[0];
+      if (!first || String(first.resultado) !== '1') {
+        return {
+          success: false,
+          error: first?.mensaje || 'Error al intentar eliminar Acogimiento.',
+        };
+      }
+      this.logger.log(
+        `Acogimiento eliminado: idrecibo=${idrecibo} operador=${operador}`,
+      );
+      return { success: true, message: first.mensaje };
+    } catch (error) {
+      this.logger.error(
+        `Error al eliminar acogimiento idrecibo=${idrecibo}: ${
+          error instanceof Error ? error.message : 'unknown'
+        }`,
+      );
+      return {
+        success: false,
+        error: `Error al intentar eliminar Acogimiento: ${
+          error instanceof Error ? error.message : 'Error desconocido'
+        }`,
+      };
+    }
+  }
 
   async generarLiquidacionDJ(
     dto: GenerarLiquidacionDJDto,
@@ -4768,5 +4859,127 @@ export class DeclaracionJuradaService {
     const v = Object.values(row).map((x) => String(x ?? '').trim());
     if (v[0] === 'Exito') return { success: true, mensaje: v[1] ?? '' };
     return { success: false, mensaje: 'No se pudo recuperar ' + (v[1] ?? '') };
+  }
+
+  // ── Estado de Cuenta: "Ver Detalle VT" (legacy Rentascaja/verdetallevt) ──
+  // Port of verDetaVT(): [Rentas].[SP_Dvalores] @msquery=7 (header), 1 (rows)
+  // and 2 (grand total).
+  async getDetalleVT(dto: DetalleVtDto): Promise<DetalleVtResult> {
+    const SP_DVALORES = '[Rentas].[SP_Dvalores]';
+    try {
+      const headerResult = await this.db.executeProcedure<any>(SP_DVALORES, {
+        msquery: 7,
+        idrecibo: dto.idrecibo,
+      });
+      const headerRow = headerResult.recordset?.[0] as
+        | Record<string, unknown>
+        | undefined;
+      if (!headerRow) {
+        return {
+          success: false,
+          error: 'No se encontró la orden de pago para el recibo indicado.',
+        };
+      }
+
+      // Header columns are positional ([0..8]); the SP does not expose stable
+      // names, so read Object.values in the legacy order:
+      // id_valor, num_valor, anno_valor, titulo, num_cargo, anno_cargo,
+      // fecha_reg, codigo, contribuyente.
+      const hv = Object.values(headerRow);
+      const idValor = String(hv[0] ?? '').trim();
+      const numValor = String(hv[1] ?? '').trim();
+      const annoValor = String(hv[2] ?? '').trim();
+      const titulo = String(hv[3] ?? '').trim();
+      const numCargo = String(hv[4] ?? '').trim();
+      const annoCargo = String(hv[5] ?? '').trim();
+      const fechaReg = hv[6];
+      const codigo = String(hv[7] ?? '').trim();
+      const contribuyente = String(hv[8] ?? '').trim();
+
+      const detailParams = {
+        id_valor: idValor,
+        num_val: numValor,
+        ano_val: annoValor,
+      };
+      const [detailRes, totalRes] = await Promise.all([
+        this.db.executeProcedure<any>(SP_DVALORES, { msquery: 1, ...detailParams }),
+        this.db.executeProcedure<any>(SP_DVALORES, { msquery: 2, ...detailParams }),
+      ]);
+
+      // Detail rows: name-first case-insensitive lookup, falling back to the
+      // legacy positional index (id→1, anno→2, imp_insol→3, imp_reaj→4,
+      // costo_emis→5, mora→6, total→7, anio→8).
+      const pick = (
+        row: Record<string, unknown>,
+        name: string,
+        index: number,
+      ): unknown => {
+        const target = name.toLowerCase();
+        for (const key of Object.keys(row)) {
+          if (key.toLowerCase() === target) return row[key];
+        }
+        return Object.values(row)[index];
+      };
+      const num = (value: unknown): number => Number(value) || 0;
+
+      const detalles: DetalleVtRow[] = (
+        (detailRes.recordset ?? []) as Record<string, unknown>[]
+      ).map((row) => {
+        const id = pick(row, 'id', 1);
+        const anno = pick(row, 'anno', 2);
+        const insol = pick(row, 'imp_insol', 3);
+        const reaj = pick(row, 'imp_reaj', 4);
+        const costo = pick(row, 'costo_emis', 5);
+        const mora = pick(row, 'mora', 6);
+        const total = pick(row, 'total', 7);
+        const anio = pick(row, 'anio', 8);
+        return {
+          isChild: Number(id) !== 0,
+          periodo: String(anno ?? '').trim(),
+          insoluto: num(insol),
+          reajuste: num(reaj),
+          costoEmision: num(costo),
+          mora: num(mora),
+          total: num(total),
+          groupId: String(anio ?? ''),
+        };
+      });
+
+      // Grand total: first value of the first @msquery=2 row.
+      const totalRow = (totalRes.recordset ?? [])[0] as
+        | Record<string, unknown>
+        | undefined;
+      const montoTotal = totalRow ? num(Object.values(totalRow)[0]) : 0;
+
+      let fechaRegistro: string;
+      if (fechaReg instanceof Date) {
+        fechaRegistro = `${fechaReg.getDate()}/${
+          fechaReg.getMonth() + 1
+        }/${fechaReg.getFullYear()}`;
+      } else {
+        fechaRegistro = String(fechaReg ?? '').trim();
+      }
+
+      return {
+        success: true,
+        data: {
+          documento: 'Orden de Pago ' + titulo + '-' + numValor + '-' + annoValor,
+          codigo,
+          contribuyente,
+          cargo: numCargo + '-' + annoCargo,
+          fechaRegistro,
+          montoTotal,
+          detalles,
+        },
+      };
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Error desconocido';
+      this.logger.error(`Error al consultar el detalle VT: ${message}`);
+      return {
+        success: false,
+        error: `Error al consultar el detalle VT: ${message}`,
+      };
+    }
   }
 }
