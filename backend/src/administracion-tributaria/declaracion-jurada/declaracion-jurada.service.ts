@@ -3871,15 +3871,21 @@ export class DeclaracionJuradaService {
   async getPredioCombos(anno: string): Promise<PredioCombosResult> {
     // Dedupe by value (keep first occurrence): catalog SPs can return repeated ids
     // (e.g. '00') and React <option key={o.value}> requires unique values.
+    // Catalog SPs may also include their own placeholder row ("Seleccionar",
+    // "[Seleccione]", or an empty value); the <select> already prepends
+    // "Seleccionar...", so those rows are dropped here to avoid duplicates.
+    const PLACEHOLDER_LABEL = /^\s*\[?\s*seleccion(?:ar|e)\s*\]?\s*\.{0,3}\s*$/i;
     const map = (recordset: any[] | undefined): PredioComboOption[] => {
       const seen = new Set<string>();
       const out: PredioComboOption[] = [];
       for (const row of recordset ?? []) {
         const vals = Object.values(row);
         const value = String(vals[0] ?? '').trim();
+        const label = String(vals[1] ?? '').trim();
+        if (value === '' || PLACEHOLDER_LABEL.test(label)) continue;
         if (seen.has(value)) continue;
         seen.add(value);
-        out.push({ value, label: String(vals[1] ?? '').trim() });
+        out.push({ value, label });
       }
       return out;
     };
@@ -4070,6 +4076,28 @@ export class DeclaracionJuradaService {
       );
     };
 
+    // Arbitrios del resumen (legacy prediostAction "Trae datos de los
+    // arbitrios"): [Rentas].[sp_VistaPred] msquery=4 → [0] Barrido,
+    // [1] Recolección, [2] Parques, [3] Serenazgo.
+    const arbResult = await this.db.executeProcedure<Record<string, unknown>>(
+      '[Rentas].[sp_VistaPred]',
+      {
+        msquery: 4,
+        codigo: codigo ?? '',
+        anno: anno ?? '',
+        cod_pred: codPred ?? '',
+        anexo: anexo ?? '',
+        sub_anexo: subAnexo ?? '',
+      },
+    );
+    const arbRow = arbResult.recordset?.[0];
+    const arbVals = arbRow ? Object.values(arbRow) : [];
+    const arb = (i: number): string => {
+      const raw = arbVals[i];
+      if (raw === null || raw === undefined) return '';
+      return String(raw).trim();
+    };
+
     return {
       // Identificadores
       codigo: s('codigo'),
@@ -4161,10 +4189,10 @@ export class DeclaracionJuradaService {
       txtConstruccion: s('val_total_constru'),
       txtInstalaciones: s('val_total_instala'),
       txtAutovaluo: s('val_autoavaluo'),
-      txtBarrido: '',
-      txtRecoleccion: '',
-      txtParques: '',
-      txtSerenazgo: '',
+      txtBarrido: arb(0),
+      txtRecoleccion: arb(1),
+      txtParques: arb(2),
+      txtSerenazgo: arb(3),
       // Auditoría
       usuario: s('operador'),
       estacion: s('estacion'),
