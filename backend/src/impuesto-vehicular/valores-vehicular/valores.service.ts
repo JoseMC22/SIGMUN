@@ -34,8 +34,8 @@ export class ValoresService {
     const criteria = {
       criterio1: criterio1 ?? '',
       criterio2: criterio2 ?? '',
-      criterio3: criterio3 ?? '',
-      criterio4: criterio4 ?? '',
+      criterio3: criterio3 ? `%${criterio3}%` : '',
+      criterio4: criterio4 ? `%${criterio4}%` : '',
     };
 
     const { inicio, fin } = calculateValoresPagination(page, pageSize);
@@ -209,7 +209,8 @@ export class ValoresService {
     let finalIdModelo = dto.id_modelo;
     if (dto.xidmod) {
       const modelRes = await this.db.query<{ id_modelo: string }>(
-        `SELECT id_modelo FROM contenedor.tblvehiculomodelo WHERE id = '${dto.xidmod}'`,
+        `SELECT id_modelo FROM contenedor.tblvehiculomodelo WHERE id = @xidmod`,
+        { xidmod: dto.xidmod },
       );
       if (modelRes.recordset[0]?.id_modelo) {
         finalIdModelo = modelRes.recordset[0].id_modelo;

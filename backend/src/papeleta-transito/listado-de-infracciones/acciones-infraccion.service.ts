@@ -225,6 +225,46 @@ export class AccionesInfraccionService {
 
       // prevRecord ya se obtuvo en paralelo en Step 1
 
+      // Regla de negocio: en edición, solo permitir si está PENDIENTE (estado='1') y no tiene liquidación generada hoy
+      if (dto.operacion === 1 && papeletaId) {
+        const pIntGuard = parseInt(papeletaId, 10);
+        if (!Number.isNaN(pIntGuard) && pIntGuard > 0) {
+          const [estadoRes, liqHoyRes] = await Promise.all([
+            this.db.query<{ estado: string }>(
+              `SELECT TOP 1 LTRIM(RTRIM(ISNULL(estado, ''))) AS estado
+               FROM papeleta.tramctas WITH (NOLOCK)
+               WHERE indice = @indice`,
+              { indice: pIntGuard },
+            ),
+            this.db.query<{ total: number }>(
+              `SELECT TOP 1 1 AS total
+               FROM Caja.tbl_dliquidacion dl WITH (NOLOCK)
+               INNER JOIN Caja.tbl_Liquidacion l WITH (NOLOCK) ON dl.idliquidacion = l.idliquidacion
+               INNER JOIN Caja.MRecibos mr WITH (NOLOCK) ON dl.idrecibo = mr.idrecibo
+               INNER JOIN Papeleta.tramctas t WITH (NOLOCK)
+                 ON mr.num_docu = CAST(LTRIM(RTRIM(t.numapap)) + '-' + LTRIM(RTRIM(t.talonario)) + '-' + LTRIM(RTRIM(t.numnpap)) AS VARCHAR(50))
+               WHERE t.indice = @indice
+                 AND CAST(l.fregistro AS DATE) = CAST(GETDATE() AS DATE)`,
+              { indice: pIntGuard },
+            ),
+          ]);
+
+          const estadoActual = String(estadoRes.recordset?.[0]?.estado ?? '');
+          if (estadoActual !== '1') {
+            return {
+              success: false,
+              message: 'Solo se puede editar una infracción en estado PENDIENTE.',
+            };
+          }
+          if ((liqHoyRes.recordset?.length ?? 0) > 0) {
+            return {
+              success: false,
+              message: 'No se puede editar la papeleta porque ya tiene una liquidación generada el día de hoy.',
+            };
+          }
+        }
+      }
+
       const t3 = Date.now();
       const result = await this.db.executeProcedure(
         'papeleta.ingreso_papeleta',

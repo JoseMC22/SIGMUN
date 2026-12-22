@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { ValoresService } from './valores.service';
@@ -5,7 +6,7 @@ import {
   SearchValorSchema,
   SearchValorDto,
 } from './dto/search-valor.dto';
-import { SaveValorDto } from './dto/save-valor.dto';
+import { SaveValorSchema, SaveValorDto } from './dto/save-valor.dto';
 import {
   ValorRow,
   ValorDetalle,
@@ -43,9 +44,15 @@ export class ValoresController {
   async getModelosFiltrados(
     @Body() body: { id_categoria: string; id_marca: string },
   ): Promise<{ data: CatalogoOption[] }> {
+    const parsed = z
+      .object({
+        id_categoria: z.string().min(1),
+        id_marca: z.string().min(1),
+      })
+      .parse(body);
     const data = await this.valoresService.getModelosFiltrados(
-      body.id_categoria,
-      body.id_marca,
+      parsed.id_categoria,
+      parsed.id_marca,
     );
     return { data };
   }
@@ -75,13 +82,15 @@ export class ValoresController {
   async save(
     @Body() dto: SaveValorDto,
   ): Promise<{ success: boolean; message: string }> {
-    return this.valoresService.save(dto);
+    const parsed = SaveValorSchema.parse(dto);
+    return this.valoresService.save(parsed);
   }
 
   @Post('eliminar')
   async eliminar(
     @Body() body: { id: string },
   ): Promise<{ success: boolean; message: string }> {
-    return this.valoresService.eliminar(body.id);
+    const { id } = z.object({ id: z.string().min(1) }).parse(body);
+    return this.valoresService.eliminar(id);
   }
 }

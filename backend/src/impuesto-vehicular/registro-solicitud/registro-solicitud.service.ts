@@ -1920,7 +1920,8 @@ export class RegistroSolicitudService {
       `SELECT c.des_urb, c.des_via, c.manzana, c.lote, c.sub_lote, c.numero, c.departam, c.telefono1, p.tipo_detalle 
        FROM rentas.MContribuyente c
        LEFT JOIN rentas.tbltipocontri p ON c.id_tipocontri = p.id_tipocontri
-       WHERE c.codigo = '${codigo}'`
+       WHERE c.codigo = @codigo`,
+      { codigo },
     );
     const contrib = contribResult.recordset[0] ?? {};
 
@@ -1939,12 +1940,20 @@ export class RegistroSolicitudService {
     if (trim(contrib.numero)) parts.push('N° ' + trim(contrib.numero));
     if (trim(contrib.departam)) parts.push('DEP. ' + trim(contrib.departam));
 
+    const escapeHtml = (s: string) =>
+      s
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
     const formattedAddress = parts.join(' ');
     const telefono = trim(contrib.telefono1);
 
     const domicilioFiscalHtml = `<div style="display: flex; justify-content: space-between; width: 100%;">
-      <span>${formattedAddress}</span>
-      <span style="font-weight: bold; margin-right: 15px;">${telefono}</span>
+      <span>${escapeHtml(formattedAddress)}</span>
+      <span style="font-weight: bold; margin-right: 15px;">${escapeHtml(telefono)}</span>
     </div>`;
 
     // 3) Full vehicle data (marca nombre, modelo nombre, motor, clase, cilindrada, etc.)
@@ -1960,9 +1969,11 @@ export class RegistroSolicitudService {
     // 4) Motor type, carrocería, color names
     //    First try vehiculo table directly, then fallback to sp_vehiculo_formcombosdatos
     let vehIds: any = {};
-    if (idVehiculo) {
+    const idVehiculoNum = Number(idVehiculo);
+    if (idVehiculo && Number.isFinite(idVehiculoNum) && idVehiculoNum > 0) {
       const idsResult = await this.db.query<any>(
-        `SELECT id_motor, id_carroceria, id_color FROM vehicular.vehiculo WHERE id_vehiculo = ${Number(idVehiculo)}`
+        `SELECT id_motor, id_carroceria, id_color FROM vehicular.vehiculo WHERE id_vehiculo = @idVehiculo`,
+        { idVehiculo: idVehiculoNum },
       );
       vehIds = idsResult.recordset[0] ?? {};
     }
@@ -1983,10 +1994,19 @@ export class RegistroSolicitudService {
       } catch { /* ignore fallback errors */ }
     }
 
+    const motorId = Number(vehIds.id_motor);
+    const carroceriaId = Number(vehIds.id_carroceria);
+    const colorId = Number(vehIds.id_color);
     const [motorRes, carroceriaRes, colorRes] = await Promise.all([
-      vehIds.id_motor && Number(vehIds.id_motor) > 0 ? this.db.query<any>(`SELECT nombre FROM contenedor.tblvehiculomotor WHERE id_motor = ${Number(vehIds.id_motor)}`) : Promise.resolve({ recordset: [] }),
-      vehIds.id_carroceria && Number(vehIds.id_carroceria) > 0 ? this.db.query<any>(`SELECT nombre FROM contenedor.tblvehiculocarroceria WHERE id_carroceria = ${Number(vehIds.id_carroceria)}`) : Promise.resolve({ recordset: [] }),
-      vehIds.id_color && Number(vehIds.id_color) > 0 ? this.db.query<any>(`SELECT nombre FROM contenedor.tblvehiculocolor WHERE id_color = ${Number(vehIds.id_color)}`) : Promise.resolve({ recordset: [] }),
+      Number.isFinite(motorId) && motorId > 0
+        ? this.db.query<any>(`SELECT nombre FROM contenedor.tblvehiculomotor WHERE id_motor = @id`, { id: motorId })
+        : Promise.resolve({ recordset: [] }),
+      Number.isFinite(carroceriaId) && carroceriaId > 0
+        ? this.db.query<any>(`SELECT nombre FROM contenedor.tblvehiculocarroceria WHERE id_carroceria = @id`, { id: carroceriaId })
+        : Promise.resolve({ recordset: [] }),
+      Number.isFinite(colorId) && colorId > 0
+        ? this.db.query<any>(`SELECT nombre FROM contenedor.tblvehiculocolor WHERE id_color = @id`, { id: colorId })
+        : Promise.resolve({ recordset: [] }),
     ]);
 
     const formatFecha = (v: any): string => {

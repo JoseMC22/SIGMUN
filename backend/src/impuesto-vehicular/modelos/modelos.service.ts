@@ -32,21 +32,24 @@ export class ModelosService {
     const tipo = tipoBusqueda ?? '';
     const crit = criterio ?? '';
 
-    // Total count
-    const countResult = await this.db.executeProcedure<any>(
-      'sp_vehiculo_modelo_contar',
-      { tipo, criterio: crit },
-    );
+    const { inicio, fin } = calculateModeloPagination(page, pageSize);
+
+    const [countResult, rowsResult] = await Promise.all([
+      this.db.executeProcedure<any>('sp_vehiculo_modelo_contar', {
+        tipo,
+        criterio: crit,
+      }),
+      this.db.executeProcedure<any>('sp_vehiculo_modelo_listar', {
+        tipo,
+        criterio: crit,
+        inicio,
+        fin,
+      }),
+    ]);
+
     const totalRow = countResult.recordset[0];
     const total = totalRow ? (Object.values(totalRow)[0] as number) : 0;
     this.logger.log(`Total modelos: ${total}`);
-
-    // Rows with PHP-correct pagination
-    const { inicio, fin } = calculateModeloPagination(page, pageSize);
-    const rowsResult = await this.db.executeProcedure<any>(
-      'sp_vehiculo_modelo_listar',
-      { tipo, criterio: crit, inicio, fin },
-    );
 
     this.logger.log(`Filas obtenidas: ${rowsResult.recordset.length}`);
 
