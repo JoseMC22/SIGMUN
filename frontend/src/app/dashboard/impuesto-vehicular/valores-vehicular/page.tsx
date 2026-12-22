@@ -193,7 +193,13 @@ export default function ValoresPage() {
         setDeleteTarget(null);
         pageCache.clearCache(); // invalidate after data mutation
         executeSearch(page);
+      } else {
+        setDeleteTarget(null);
+        setError((res as { error?: string }).error ?? "No se pudo eliminar el valor.");
       }
+    } catch {
+      setDeleteTarget(null);
+      setError("Error de conexión al eliminar el valor.");
     } finally {
       setDeleting(false);
     }
@@ -585,9 +591,9 @@ export default function ValoresPage() {
       {renderSearchForm()}
 
       {/* Results info + actions */}
-      {!loading && !error && !initialLoading && data.length > 0 && (
+      {!loading && !initialLoading && (
         <div className="flex items-center justify-between">
-          {renderResultsBar()}
+          {!error && data.length > 0 ? renderResultsBar() : <div />}
           <div className="flex items-center gap-2">
             <button
               type="button"

@@ -29,6 +29,7 @@ import {
   DollarSign,
 } from "lucide-react";
 import { getStoredUser } from "@/lib/api";
+import { useAccess } from "@/lib/access-context";
 import { searchInfraccionesAction, obtenerDatosReporteEstadoCuentaAction, obtenerDatosReporteResolucionSancionAction } from "@/actions/papeleta-transito/listado-de-infracciones";
 import { gravamenSinPlacaAction, imprimirRecordPendienteAction, verFraccionamientoAction, generarLiquidacionAction, eliminarPapeletaAction, cargarDetalleInfraccionAction, listarCostasAction } from "@/actions/papeleta-transito/acciones-infraccion";
 import { obtenerPlantillaEstadoCuentaAction, obtenerPlantillaResolucionSancionAction, obtenerPlantillaRecordAction } from "@/actions/papeleta-transito/reportes-infracciones";
@@ -165,6 +166,8 @@ export default function ListadoDeInfraccionesPage() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
 
+  const { hasAccess } = useAccess();
+  const canEditByProfile = hasAccess("btnEditar");
   const [usuarioLogueado, setUsuarioLogueado] = useState<string>("SISTEMA");
 
   useEffect(() => {
@@ -912,19 +915,25 @@ export default function ListadoDeInfraccionesPage() {
                 <Eye size={15} />
               </button>
 
+              {canEditByProfile && (
               <button
                 type="button"
-                title={row.edt === "N" ? "Infracción no editable" : "Modificar Infracción"}
+                title={
+                  row.edt === "N" || row.estado?.trim().toUpperCase() !== "PENDIENTE"
+                    ? "Solo se puede modificar una infracción en estado PENDIENTE"
+                    : "Modificar Infracción"
+                }
                 onClick={(e) => { e.stopPropagation(); setSelectedRowId(row.id); handleModificarInfraccion(row); }}
-                disabled={row.edt === "N"}
+                disabled={row.edt === "N" || row.estado?.trim().toUpperCase() !== "PENDIENTE"}
                 className={`inline-flex items-center justify-center rounded-md p-1.5 transition ${
-                  row.edt === "N"
+                  row.edt === "N" || row.estado?.trim().toUpperCase() !== "PENDIENTE"
                     ? "text-slate-300 opacity-40 cursor-not-allowed"
                     : "text-amber-600 hover:bg-amber-50 hover:text-amber-700 hover:shadow-xs"
                 }`}
               >
                 <Pencil size={15} />
               </button>
+              )}
 
               <button
                 type="button"

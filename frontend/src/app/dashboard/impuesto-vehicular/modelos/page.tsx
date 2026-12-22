@@ -171,7 +171,13 @@ export default function ModelosPage() {
       if (res.success) {
         setDeleteTarget(null);
         executeSearch(page);
+      } else {
+        setDeleteTarget(null);
+        setError((res as { error?: string }).error ?? "No se pudo eliminar el modelo.");
       }
+    } catch {
+      setDeleteTarget(null);
+      setError("Error de conexión al eliminar el modelo.");
     } finally {
       setDeleting(false);
     }
@@ -532,9 +538,9 @@ export default function ModelosPage() {
       {renderSearchForm()}
 
       {/* Results info + actions */}
-      {!loading && !error && !initialLoading && data.length > 0 && (
+      {!loading && !initialLoading && (
         <div className="flex items-center justify-between">
-          {renderResultsBar()}
+          {!error && data.length > 0 ? renderResultsBar() : <div />}
           <div className="flex items-center gap-2">
             <button
               type="button"
