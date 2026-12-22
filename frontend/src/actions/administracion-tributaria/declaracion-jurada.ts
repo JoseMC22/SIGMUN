@@ -2762,8 +2762,16 @@ export async function getValorPisoAction(
       const errorData = await response.json().catch(() => ({}));
       return { success: false as const, error: errorData.error ?? `Error ${response.status}` };
     }
-    const data = await response.json();
-    return { success: true, data };
+    const result = await response.json();
+    // Backend returns { success, data } — unwrap data so the modal receives
+    // ValorPisoResult (or { incomplete: true }) directly.
+    if (result?.success === false) {
+      return {
+        success: false as const,
+        error: result.error ?? 'Error al calcular el valor del piso.',
+      };
+    }
+    return { success: true as const, data: result.data ?? result };
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : 'Error al calcular el valor del piso.' };
   }

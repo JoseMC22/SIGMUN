@@ -282,3 +282,137 @@ describe('DeclaracionJuradaService.getDetalleVT', () => {
     expect(executeProcedure).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * Mantenimiento de Predio — montos de arbitrios del resumen.
+ * Legacy RentasController::prediostAction ("Trae datos de los arbitrios"):
+ * [Rentas].[sp_VistaPred] msquery=4 → [0] Barrido, [1] Recolección,
+ * [2] Parques, [3] Serenazgo.
+ */
+describe('DeclaracionJuradaService.getPredioData — arbitrios', () => {
+  let service: DeclaracionJuradaService;
+  let executeProcedure: jest.Mock;
+
+  beforeEach(async () => {
+    executeProcedure = jest.fn();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DeclaracionJuradaService,
+        {
+          provide: DatabaseService,
+          useValue: {
+            executeProcedure,
+            query: jest.fn(),
+            queryWithParams: jest.fn(),
+          },
+        },
+      ],
+    }).compile();
+    service = module.get<DeclaracionJuradaService>(DeclaracionJuradaService);
+  });
+
+  const baseRow = {
+    codigo: '0279126',
+    anno: '2026',
+    cod_pred: 'P01',
+    anexo: '1',
+    sub_anexo: '0',
+  };
+
+  it('consulta msquery=4 y llena txtBarrido/txtRecoleccion/txtParques/txtSerenazgo', async () => {
+    executeProcedure.mockImplementation(
+      async (_sp: string, params: Record<string, any>) => {
+        if (Number(params.msquery) === 1) return { recordset: [baseRow] };
+        if (Number(params.msquery) === 4)
+          return { recordset: [{ a: 12.5, b: 8, c: 0, d: 3.25 }] };
+        return { recordset: [] };
+      },
+    );
+
+    const result = await service.getPredioData('0279126', '2026', 'P01', '1', '0');
+
+    expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_VistaPred]', {
+      msquery: 4,
+      codigo: '0279126',
+      anno: '2026',
+      cod_pred: 'P01',
+      anexo: '1',
+      sub_anexo: '0',
+    });
+    expect(result.txtBarrido).toBe('12.5');
+    expect(result.txtRecoleccion).toBe('8');
+    expect(result.txtParques).toBe('0');
+    expect(result.txtSerenazgo).toBe('3.25');
+  });
+
+  it('sin filas en msquery=4 los arbitrios quedan vacíos', async () => {
+    executeProcedure.mockImplementation(
+      async (_sp: string, params: Record<string, any>) => {
+        if (Number(params.msquery) === 1) return { recordset: [baseRow] };
+        return { recordset: [] };
+      },
+    );
+
+    const result = await service.getPredioData('0279126', '2026', 'P01', '1', '0');
+
+    expect(result.txtBarrido).toBe('');
+    expect(result.txtRecoleccion).toBe('');
+    expect(result.txtParques).toBe('');
+    expect(result.txtSerenazgo).toBe('');
+  });
+});
+
+/**
+ * Combos del modal Mantenimiento de Predio: los catálogos del SP pueden traer
+ * su propia fila placeholder ("Seleccionar" / "[Seleccione]", valor vacío) y el
+ * <select> ya agrega "Seleccionar...". El mapper debe descartar las filas
+ * placeholder para que el desplegable muestre una sola opción vacía.
+ */
+describe('DeclaracionJuradaService.getPredioCombos — placeholders', () => {
+  let service: DeclaracionJuradaService;
+  let executeProcedure: jest.Mock;
+
+  beforeEach(async () => {
+    executeProcedure = jest.fn();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DeclaracionJuradaService,
+        {
+          provide: DatabaseService,
+          useValue: {
+            executeProcedure,
+            query: jest.fn(),
+            queryWithParams: jest.fn(),
+          },
+        },
+      ],
+    }).compile();
+    service = module.get<DeclaracionJuradaService>(DeclaracionJuradaService);
+  });
+
+  it('descarta las filas placeholder de los catálogos y conserva las opciones reales', async () => {
+    executeProcedure.mockImplementation(async () => ({
+      recordset: [
+        { c0: '', c1: 'Seleccionar' },
+        { c0: ' ', c1: '[Seleccione]' },
+        { c0: '', c1: 'Seleccionar...' },
+        { c0: '01', c1: 'OPCION REAL' },
+        { c0: '01', c1: 'OPCION REAL DUPLICADA' },
+        { c0: '02', c1: 'OTRA OPCION' },
+      ],
+    }));
+
+    const combos = await service.getPredioCombos('2026');
+    const expected = [
+      { value: '01', label: 'OPCION REAL' },
+      { value: '02', label: 'OTRA OPCION' },
+    ];
+
+    expect(combos.cmbUso).toEqual(expected);
+    expect(combos.cmbTipPredio).toEqual(expected);
+    expect(combos.cb_limpieza).toEqual(expected);
+    expect(combos.cb_barrido).toEqual(expected);
+    expect(combos.cb_tiponivel).toEqual(expected);
+    expect(combos.detalle_inst).toEqual(expected);
+  });
+});
