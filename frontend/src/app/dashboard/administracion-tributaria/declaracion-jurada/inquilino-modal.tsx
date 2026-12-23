@@ -1,0 +1,574 @@
+"use client";
+
+import { useState, useEffect, useCallback, useRef } from "react";
+import { X, Loader2 } from "lucide-react";
+import {
+  getInquilinoGridAction,
+  crearInquilinoAction,
+  getInquilinoModificarAction,
+  grabarInquilinoAction,
+  eliminarInquilinoAction,
+  type InquilinoGridRow,
+} from "@/actions/administracion-tributaria/declaracion-jurada";
+import { useModalStack, isTopModal } from "@/hooks/use-modal-topmost";
+import ConfirmDialog from "@/components/confirm-dialog";
+
+// ─── Props ────────────────────────────────────────────────
+
+interface Props {
+  isOpen: boolean;
+  onClose: () => void;
+  codigo: string;
+  anno: string;
+  codPred: string;
+  anexo: string;
+  subAnexo: string;
+}
+
+type Aviso = { type: "info" | "error" | "success"; text: string };
+
+// ─── Formato de números (legacy: área con 2 decimales) ────
+
+const fmtArea = (v: string): string =>
+  Number(v || "0").toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// ─── Modal Inquilinos (determinación inquilino del predio) ─
+
+export default function InquilinoModal({
+  isOpen,
+  onClose,
+  codigo,
+  anno,
+  codPred,
+  anexo,
+  subAnexo,
+}: Props) {
+  const modalId = useModalStack(isOpen);
+
+  const [rows, setRows] = useState<InquilinoGridRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<Aviso | null>(null);
+  const [selected, setSelected] = useState<InquilinoGridRow | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<"crear" | "eliminar" | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editIdx, setEditIdx] = useState("");
+
+  // Token de cancelación: evita setear estado tras el desmontaje/cierre.
+  const cancelRef = useRef<{ cancelled: boolean }>({ cancelled: false });
+
+  const cargarGrid = useCallback(async () => {
+    const token = cancelRef.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await getInquilinoGridAction({ codigo, anno, codPred, anexo, subAnexo });
+      if (token.cancelled) return;
+      if (!res.success) {
+        // El error se muestra en banner sin borrar la grilla (S11).
+        setError(res.error);
+        return;
+      }
+      setRows(res.data);
+      setSelected(null);
+    } finally {
+      if (!token.cancelled) setLoading(false);
+    }
+  }, [codigo, anno, codPred, anexo, subAnexo]);
+
+  // ── Carga de la grilla al abrir + reset de estado ──
+  useEffect(() => {
+    if (!isOpen) return;
+    cancelRef.current = { cancelled: false };
+    setRows([]);
+    setSelected(null);
+    setAviso(null);
+    setError(null);
+    setConfirmDialog(null);
+    setEditOpen(false);
+    void cargarGrid();
+    return () => {
+      cancelRef.current.cancelled = true;
+    };
+  }, [isOpen, cargarGrid]);
+
+  // ── Escape cierra SOLO este modal si es el tope de la pila ──
+  useEffect(() => {
+    if (!isOpen) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isTopModal(modalId)) onClose();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [isOpen, modalId, onClose]);
+
+  // ── Agregar ──
+  const confirmarCrear = async () => {
+    setConfirmLoading(true);
+    const res = await crearInquilinoAction({ codigo, anno, codPred, anexo, subAnexo });
+    setConfirmLoading(false);
+    setConfirmDialog(null);
+    if (!res.success) {
+      setAviso({ type: "error", text: res.error });
+      return;
+    }
+    await cargarGrid();
+  };
+
+  // ── Modificar ──
+  const abrirModificar = () => {
+    setAviso(null);
+    if (!selected) {
+      setAviso({ type: "info", text: "Seleccione el Predio" });
+      return;
+    }
+    if (selected.estado !== "1") {
+      setAviso({ type: "info", text: "El registro se encuentra eliminado" });
+      return;
+    }
+    setEditIdx(selected.idx);
+    setEditOpen(true);
+  };
+
+  // ── Eliminar ──
+  const abrirEliminar = () => {
+    setAviso(null);
+    if (!selected) {
+      setAviso({ type: "info", text: "Seleccione el terreno" });
+      return;
+    }
+    if (selected.estado !== "1") {
+      setAviso({ type: "info", text: "El registro se encuentra eliminado" });
+      return;
+    }
+    setConfirmDialog("eliminar");
+  };
+
+  const confirmarEliminar = async () => {
+    if (!selected) return;
+    setConfirmLoading(true);
+    const res = await eliminarInquilinoAction(selected.idx);
+    setConfirmLoading(false);
+    setConfirmDialog(null);
+    if (!res.success) {
+      setAviso({ type: "error", text: res.error });
+      return;
+    }
+    await cargarGrid();
+  };
+
+  // ── Vuelta desde el submodal de edición ──
+  const handleSaved = async (mensaje: string) => {
+    setEditOpen(false);
+    setAviso({ type: "success", text: mensaje });
+    await cargarGrid();
+  };
+
+  const handleEditAviso = (msg: string) => setAviso({ type: "info", text: msg });
+
+  if (!isOpen) return null;
+
+  const bannerClass =
+    aviso?.type === "error"
+      ? "rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-600"
+      : aviso?.type === "success"
+        ? "rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-600"
+        : "rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] font-medium text-sky-700";
+
+  return (
+    <>
+      <div
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+        role="dialog"
+        aria-modal="true"
+      >
+        <div className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-lg border border-slate-200 bg-white shadow-xl">
+          {/* ── Header ── */}
+          <div className="flex items-center justify-between rounded-t-lg bg-linear-to-r from-sat-navy via-[#1b2b4a] to-slate-800 px-4 py-2 shrink-0">
+            <div className="flex items-center gap-2">
+              <div className="h-3.5 w-0.5 rounded-full bg-sat-cyan" />
+              <h2 className="font-outfit text-sm font-bold tracking-tight text-white">
+                Inquilinos
+              </h2>
+              <span className="ml-1 text-[10px] text-white/50">— {codPred}</span>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md p-1 text-white/60 transition hover:bg-white/10 hover:text-white"
+              aria-label="Cerrar"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          {/* ── Body ── */}
+          <div className="flex min-h-0 flex-1 flex-col px-4 py-2.5 space-y-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-sat-navy">
+              Determinación inquilino
+            </div>
+
+            {/* Banner de avisos/validaciones (no borra la grilla) */}
+            {aviso && (
+              <div className={bannerClass} role={aviso.type === "error" ? "alert" : "status"}>
+                {aviso.text}
+              </div>
+            )}
+
+            {loading && (
+              <div className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
+                <Loader2 size={14} className="animate-spin" />
+                Cargando inquilinos...
+              </div>
+            )}
+
+            {!loading && error && (
+              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-600" role="alert">
+                {error}
+              </div>
+            )}
+
+            {/* La grilla permanece visible aun con banner de error (S11). */}
+            {!loading && (
+              <div className="min-h-0 flex-1 overflow-auto rounded-md border border-slate-200">
+                <table className="w-full border-collapse text-left text-[11px] text-slate-700">
+                  <thead className="sticky top-0 z-10 bg-slate-100 text-slate-500 uppercase">
+                    <tr>
+                      <th className="px-3 py-1.5 text-[9px] font-semibold uppercase tracking-wider border-b border-slate-200">Codigo</th>
+                      <th className="px-3 py-1.5 text-[9px] font-semibold uppercase tracking-wider border-b border-slate-200">Nombre de inquilino</th>
+                      <th className="px-3 py-1.5 text-[9px] font-semibold uppercase tracking-wider border-b border-slate-200">Desde</th>
+                      <th className="px-3 py-1.5 text-[9px] font-semibold uppercase tracking-wider border-b border-slate-200">Hasta</th>
+                      <th className="px-3 py-1.5 text-[9px] font-semibold uppercase tracking-wider border-b border-slate-200 text-right">Area construida</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {rows.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-3 py-4 text-center text-slate-400">
+                          Sin inquilinos registrados
+                        </td>
+                      </tr>
+                    )}
+                    {rows.map((r) => (
+                      <tr
+                        key={r.idx}
+                        onClick={() => setSelected(r)}
+                        className={`cursor-pointer transition ${
+                          selected?.idx === r.idx ? "bg-sat-cyan/10" : "hover:bg-slate-50"
+                        } ${r.estado !== "1" ? "text-slate-400 opacity-60" : ""}`}
+                      >
+                        {/* idx oculto (clave de la fila / selección) */}
+                        <td className="px-3 py-1.5">{r.codigo}</td>
+                        <td className="px-3 py-1.5">{r.nombre}</td>
+                        <td className="px-3 py-1.5">{r.desde}</td>
+                        <td className="px-3 py-1.5">{r.hasta}</td>
+                        <td className="px-3 py-1.5 text-right font-mono">{fmtArea(r.areaConstruida)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* ── Footer ── */}
+          <div className="flex shrink-0 items-center justify-end gap-1.5 border-t border-slate-200 bg-slate-50/60 px-4 py-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAviso(null);
+                setConfirmDialog("crear");
+              }}
+              disabled={loading}
+              className="rounded-md bg-sat-cyan px-3 py-1.5 text-[11px] font-medium text-white transition hover:bg-cyan-600 disabled:bg-slate-300 disabled:cursor-not-allowed"
+            >
+              Agregar
+            </button>
+            <button
+              type="button"
+              onClick={abrirModificar}
+              disabled={loading}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              Modificar
+            </button>
+            <button
+              type="button"
+              onClick={abrirEliminar}
+              disabled={loading}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              Eliminar
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md border border-slate-300 bg-white px-4 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Confirmaciones (crear / eliminar) */}
+      <ConfirmDialog
+        isOpen={confirmDialog === "crear"}
+        title="Agregar Inquilino"
+        message="Se ingresara un nuevo inquilino, Seguro de Continuar?"
+        loading={confirmLoading}
+        onConfirm={confirmarCrear}
+        onCancel={() => setConfirmDialog(null)}
+      />
+      <ConfirmDialog
+        isOpen={confirmDialog === "eliminar"}
+        title="Eliminar Inquilino"
+        message="Se eliminara la inquilino, Seguro de Continuar?"
+        loading={confirmLoading}
+        onConfirm={confirmarEliminar}
+        onCancel={() => setConfirmDialog(null)}
+      />
+
+      {/* Submodal de edición */}
+      <InquilinoEditModal
+        isOpen={editOpen}
+        idx={editIdx}
+        onClose={() => setEditOpen(false)}
+        onSaved={handleSaved}
+        onAviso={handleEditAviso}
+      />
+    </>
+  );
+}
+
+// ─── Submodal de edición (legacy: modificarinquilino.phtml) ──
+
+interface InquilinoEditModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  idx: string;
+  /** Al grabar con éxito: mensaje del SP (el padre lo muestra en su banner y recarga). */
+  onSaved: (mensaje: string) => void;
+  /** Avisos de validación que se muestran en el banner del padre. */
+  onAviso: (msg: string) => void;
+}
+
+function InquilinoEditModal({ isOpen, onClose, idx, onSaved, onAviso }: InquilinoEditModalProps) {
+  const modalId = useModalStack(isOpen);
+
+  const [nombre, setNombre] = useState("");
+  const [codigo, setCodigo] = useState("");
+  const [area, setArea] = useState("");
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [grabando, setGrabando] = useState(false);
+  const [grabarError, setGrabarError] = useState<string | null>(null);
+
+  // ── Carga de la fila actual al abrirse ──
+  useEffect(() => {
+    if (!isOpen || !idx) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setGrabarError(null);
+    (async () => {
+      const res = await getInquilinoModificarAction(idx);
+      if (cancelled) return;
+      if (!res.success) {
+        setError(res.error);
+        setLoading(false);
+        return;
+      }
+      setNombre(res.data.nombre);
+      setCodigo(res.data.codigo);
+      setArea(res.data.areaConstruida);
+      setDesde(res.data.desde);
+      setHasta(res.data.hasta);
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, idx]);
+
+  // ── Escape cierra SOLO este submodal si es el tope de la pila ──
+  useEffect(() => {
+    if (!isOpen) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isTopModal(modalId)) onClose();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [isOpen, modalId, onClose]);
+
+  const grabar = async () => {
+    setGrabarError(null);
+    if (!codigo) {
+      onAviso("Ingrese el inquilino");
+      return;
+    }
+    if (!area) {
+      onAviso("Ingrese el area construida");
+      return;
+    }
+    setGrabando(true);
+    const res = await grabarInquilinoAction({
+      idx,
+      txtcodigoin: codigo,
+      txtareain: area,
+      txtdesde: desde,
+      txthasta: hasta,
+    });
+    setGrabando(false);
+    if (!res.success) {
+      setGrabarError(res.error);
+      return;
+    }
+    onSaved(res.data.mensaje);
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="flex w-full max-w-lg flex-col rounded-lg border border-slate-200 bg-white shadow-xl">
+        {/* ── Header ── */}
+        <div className="flex items-center justify-between rounded-t-lg bg-linear-to-r from-sat-navy via-[#1b2b4a] to-slate-800 px-4 py-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <div className="h-3.5 w-0.5 rounded-full bg-sat-cyan" />
+            <h2 className="font-outfit text-sm font-bold tracking-tight text-white">
+              Modificar Inquilino
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md p-1 text-white/60 transition hover:bg-white/10 hover:text-white"
+            aria-label="Cerrar"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* ── Body ── */}
+        <div className="space-y-2 px-4 py-3">
+          {loading && (
+            <div className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
+              <Loader2 size={14} className="animate-spin" />
+              Cargando inquilino...
+            </div>
+          )}
+
+          {!loading && error && (
+            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-600" role="alert">
+              {error}
+            </div>
+          )}
+
+          {!loading && !error && (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="inquilino-nombre" className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400 leading-none mb-px">
+                    Nombre
+                  </label>
+                  <input
+                    id="inquilino-nombre"
+                    type="text"
+                    value={nombre}
+                    readOnly
+                    className="w-full rounded-md border border-slate-200 bg-slate-100 px-2 py-1 text-[11px] text-slate-500 cursor-not-allowed"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="inquilino-codigo" className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400 leading-none mb-px">
+                    Codigo
+                  </label>
+                  <input
+                    id="inquilino-codigo"
+                    type="text"
+                    value={codigo}
+                    onChange={(e) => setCodigo(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="inquilino-area" className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400 leading-none mb-px">
+                    Area construida
+                  </label>
+                  <input
+                    id="inquilino-area"
+                    type="text"
+                    inputMode="decimal"
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="inquilino-desde" className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400 leading-none mb-px">
+                    Desde
+                  </label>
+                  <input
+                    id="inquilino-desde"
+                    type="text"
+                    maxLength={2}
+                    value={desde}
+                    onChange={(e) => setDesde(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="inquilino-hasta" className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400 leading-none mb-px">
+                    Hasta
+                  </label>
+                  <input
+                    id="inquilino-hasta"
+                    type="text"
+                    maxLength={2}
+                    value={hasta}
+                    onChange={(e) => setHasta(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 transition focus:border-sat-cyan focus:ring-2 focus:ring-sat-cyan/20 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {grabarError && (
+                <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-600" role="alert">
+                  {grabarError}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* ── Footer ── */}
+        <div className="flex shrink-0 items-center justify-end gap-1.5 border-t border-slate-200 bg-slate-50/60 px-4 py-2">
+          <button
+            type="button"
+            onClick={grabar}
+            disabled={loading || grabando}
+            className="inline-flex items-center gap-1.5 rounded-md bg-sat-cyan px-4 py-1.5 text-[11px] font-medium text-white transition hover:bg-cyan-600 disabled:bg-slate-300 disabled:cursor-not-allowed"
+          >
+            {grabando && <Loader2 size={13} className="animate-spin" />}
+            Grabar
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md border border-slate-300 bg-white px-4 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
+          >
+            Cerrar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

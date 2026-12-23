@@ -22,6 +22,8 @@ import { getStoredUser } from "@/lib/api";
 import { checkSessionAction } from "@/actions/auth/auth";
 import { useModalStack, isTopModal } from "@/hooks/use-modal-topmost";
 import ViaBusquedaModal from "./via-busqueda-modal";
+import RusticoModal from "./rustico-modal";
+import InquilinoModal from "./inquilino-modal";
 
 // ─── Props ──────────────────────────────────────────────
 
@@ -501,6 +503,8 @@ export default function PrimeraInscripcionModal({
   const [combos, setCombos] = useState<PredioCombosData | null>(null);
   const [combosLoading, setCombosLoading] = useState(false);
   const [viaModalOpen, setViaModalOpen] = useState(false);
+  const [rusticoOpen, setRusticoOpen] = useState(false);
+  const [inquilinoOpen, setInquilinoOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: "error" | "success" | "info"; text: string } | null>(null);
   // Claves del predio (legado: Cod. Predio / Anexo-SubAnexo; vacías en alta 'N')
@@ -595,6 +599,9 @@ export default function PrimeraInscripcionModal({
             cmbEstadoConst: d.cmbEstadoConst,
             cmbCondicion: d.cmbCondicion,
             cmbCondicionpredio: d.cmbCondicionpredio,
+            cmbTipoAdqui: d.cmbTipoAdqui,
+            cmbMotivoReg: d.cmbMotivoReg,
+            cmbMotivoDec: d.cmbMotivoDec,
             cmbInterior: d.cmbInterior,
             cmbSituacionPredio: d.cmbSituacionPredio,
             txtNroCond: d.txtNroCond,
@@ -732,11 +739,8 @@ export default function PrimeraInscripcionModal({
       if (Number(f.cbAfectMesDesde) - Number(f.cbAfectMesHasta) > 0)
         return "El Ultimo Mes de Afectacion no puede ser menor al mes inicial";
     }
-    if (!f.cb_limpieza) return "Debe Seleccionar uso para Limpieza Publica";
-    if (!f.cb_barrido) return "Debe Seleccionar uso para Relleno Sanitario";
     if (!f.cb_parque && annoNum >= 2005)
       return "Debe Seleccionar uso para Parques y Jardines";
-    if (!f.cb_serenazgo) return "Debe Seleccionar uso para Serenazgo";
     return null;
   };
 
@@ -845,7 +849,11 @@ export default function PrimeraInscripcionModal({
       operador,
       estacion,
       hd_codigo: codigoContribuyente,
-      hd_idanexo: "", hd_anexo: "", hd_subanexo: "",
+      // En Mantenimiento (E) se envían las claves del predio actual (hidden
+      // inputs del legado); el alta (N) las ignora en el backend.
+      hd_idanexo: codPred || codPredProp || "",
+      hd_anexo: anexo || anexoProp || "",
+      hd_subanexo: subAnexo || subAnexoProp || "",
       hd_codigo2: "", hd_idanexo2: "", hd_anexo2: "", hd_subanexo2: "",
       cbtipopredio: f.cbtipopredio,
       txtCvia: f.txtCvia, txtVia: f.txtVia, txtCp: f.txtCp, txtSector: f.txtSector,
@@ -856,6 +864,7 @@ export default function PrimeraInscripcionModal({
       cmbUso: f.cmbUso, cmbTipPredio: f.cmbTipPredio, cmbEstadoConst: f.cmbEstadoConst,
       cmbCondicion: f.cmbCondicion, cmbCondicionpredio: f.cmbCondicionpredio,
       cmbInterior: f.cmbInterior, cmbSituacionPredio: f.cmbSituacionPredio,
+      cmbTipoAdqui: f.cmbTipoAdqui, cmbMotivoReg: f.cmbMotivoReg, cmbMotivoDec: f.cmbMotivoDec,
       txtNroCond: f.txtNroCond,
       txtAreaTerreno: f.txtAreaTerreno, txtAreaComun: f.txtAreaComun,
       txtPorcenPropiedad: f.txtPorcenPropiedad, txtPorcenConstruccion: f.txtPorcenConstruccion,
@@ -962,21 +971,21 @@ export default function PrimeraInscripcionModal({
   const cancelDoc = () => { setFDoc(emptyDoc); setDocsEditing(null); setSaveMessage(null); };
 
   // ── Rústicos / Inquilinos (legado: AgregarRustico / AgregarInquilino) ──
-  // Los popups rentas/rustico y rentas/inquilino aún no están migrados: se replica
-  // el aviso del legado cuando el predio no está guardado.
+  // El modal Rústico solo abre con predio registrado; en Mantenimiento las claves
+  // del predio pueden venir por props (estado local aún vacío al primer click).
   const abrirRusticos = () => {
-    if (!codPred) {
+    if (!(codPred || codPredProp)) {
       setSaveMessage({ type: "info", text: "Debe registrar el predio antes de ingresar caracteristicas de PR!" });
       return;
     }
-    setSaveMessage({ type: "info", text: "El módulo de Rústicos aún no está migrado." });
+    setRusticoOpen(true);
   };
   const abrirInquilinos = () => {
     if (!codPred) {
       setSaveMessage({ type: "info", text: "Debe registrar el predio antes de registrar inquilinos!" });
       return;
     }
-    setSaveMessage({ type: "info", text: "El módulo de Inquilinos aún no está migrado." });
+    setInquilinoOpen(true);
   };
 
   if (!isOpen) return null;
@@ -1498,58 +1507,30 @@ export default function PrimeraInscripcionModal({
 
             {!combosLoading && activeTab === 4 && (
               <FieldGroup title="Arbitrios / Usos de Servicios">
-                <div className="grid grid-cols-4 gap-2">
-                  <Chk label="Afecto Arbitrios" checked={f.txtArbAfecto} onChange={(v) => setF({ ...f, txtArbAfecto: v })} />
-                  <div><Lbl>Mes Desde</Lbl><Sel value={f.cbAfectMesDesde} onChange={(v) => setF({ ...f, cbAfectMesDesde: v })} options={MESES.map((m) => ({ value: m, label: m }))} /></div>
-                  <div><Lbl>Mes Hasta</Lbl><Sel value={f.cbAfectMesHasta} onChange={(v) => setF({ ...f, cbAfectMesHasta: v })} options={MESES.map((m) => ({ value: m, label: m }))} /></div>
-                  <div><Lbl>Ubi. Paralela</Lbl><Inp value={f.txtUbiPar} onChange={(v) => setF({ ...f, txtUbiPar: v.toUpperCase() })} /></div>
-                  <div className="col-span-4"><Lbl>Observación Arbitrios</Lbl><Inp value={f.txtArbObs} onChange={(v) => setF({ ...f, txtArbObs: v.toUpperCase() })} maxLength={200} /></div>
-                </div>
-                <div className="grid grid-cols-4 gap-2 pt-1">
-                  <div><Lbl>Limpieza Pública</Lbl><Sel value={f.cb_limpieza} onChange={(v) => setF({ ...f, cb_limpieza: v })} options={combos?.cb_limpieza ?? []} /></div>
-                  <div><Lbl>Barrido / Relleno</Lbl><Sel value={f.cb_barrido} onChange={(v) => setF({ ...f, cb_barrido: v })} options={combos?.cb_barrido ?? []} /></div>
+                <div className="grid grid-cols-1 gap-2">
+                  <div><Lbl>Afecto Desde</Lbl><Sel value={f.cbAfectMesDesde} onChange={(v) => setF({ ...f, cbAfectMesDesde: v })} options={MESES.map((m) => ({ value: m, label: m }))} /></div>
+                  <div><Lbl>Afecto Hasta</Lbl><Sel value={f.cbAfectMesHasta} onChange={(v) => setF({ ...f, cbAfectMesHasta: v })} options={MESES.map((m) => ({ value: m, label: m }))} /></div>
                   <div><Lbl>Parques y Jardines</Lbl><Sel value={f.cb_parque} onChange={(v) => setF({ ...f, cb_parque: v })} options={combos?.cb_parque ?? []} /></div>
-                  <div><Lbl>Serenazgo</Lbl><Sel value={f.cb_serenazgo} onChange={(v) => setF({ ...f, cb_serenazgo: v })} options={combos?.cb_serenazgo ?? []} /></div>
+                  <div><Lbl>Observaciones</Lbl><textarea value={f.txtArbObs} onChange={(e) => setF({ ...f, txtArbObs: e.target.value.toUpperCase() })} maxLength={200} className={`${inputClass} min-h-[60px] resize-y uppercase`} /></div>
                 </div>
               </FieldGroup>
             )}
 
             {!combosLoading && activeTab === 5 && (
               <FieldGroup title="Documentos de Sustento">
-                <div className="text-[10px] text-slate-500 mb-1">
-                  Nota: el catálogo de documentos de sustento del legado no está migrado. Ingresá el <strong>Cód. Doc</strong> (id_doc del catálogo) + nombre + detalle; las filas sin código se omiten al guardar.
-                </div>
-                <div className="grid grid-cols-4 gap-2 mb-2 items-end">
-                  <div><Lbl>Cód. Doc</Lbl><NumInp value={fDoc.iddoc} onChange={(v) => setFDoc({ ...fDoc, iddoc: v })} /></div>
-                  <div><Lbl>Nro. Registro</Lbl><NumInp value={fDoc.idreg} readOnly className="bg-slate-50" /></div>
-                  <div><Lbl>Documento</Lbl><Inp value={fDoc.docnombre} onChange={(v) => setFDoc({ ...fDoc, docnombre: v.toUpperCase() })} /></div>
-                  <div><Lbl>Detalle</Lbl><Inp value={fDoc.docdetalle} onChange={(v) => setFDoc({ ...fDoc, docdetalle: v.toUpperCase() })} /></div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button type="button" onClick={addDoc} disabled={saving} className="inline-flex items-center gap-1 rounded-md bg-sat-cyan px-3 py-1 text-[10px] font-medium text-white transition hover:bg-cyan-600 disabled:bg-slate-300 disabled:cursor-not-allowed">
-                    {docsEditing !== null ? <Pencil size={11} /> : <Plus size={11} />}
-                    {docsEditing !== null ? "Actualizar Doc" : "Agregar Doc"}
-                  </button>
-                  <button type="button" onClick={cancelDoc} className="rounded-md border border-slate-200 bg-white px-3 py-1 text-[10px] font-medium text-slate-600 transition hover:bg-slate-50">Cancelar</button>
-                </div>
                 <div className="max-h-[240px] overflow-auto rounded-lg border border-slate-200">
                   <table className="w-full border-collapse text-[10px] text-slate-700">
                     <thead className="sticky top-0 z-10 bg-slate-100 text-slate-500 uppercase">
-                      <tr><th className="px-2 py-1 text-center border-b border-slate-200">Cód. Doc</th><th className="px-2 py-1 text-center border-b border-slate-200">Nro. Reg.</th><th className="px-2 py-1 text-left border-b border-slate-200">Documento</th><th className="px-2 py-1 text-left border-b border-slate-200">Detalle</th><th className="px-2 py-1 text-center border-b border-slate-200">Acciones</th></tr>
+                      <tr><th className="px-2 py-1 text-left border-b border-slate-200">Documento</th><th className="px-2 py-1 text-left border-b border-slate-200">Detalle</th></tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {docs.length === 0 && (
-                        <tr><td colSpan={5} className="px-2 py-4 text-center text-slate-400">Sin documentos registrados</td></tr>
+                        <tr><td colSpan={2} className="px-2 py-4 text-center text-slate-400">Sin documentos registrados</td></tr>
                       )}
                       {docs.map((p, i) => (
-                        <tr key={i} className="hover:bg-slate-50 cursor-pointer" onClick={() => { setFDoc(p); setDocsEditing(i); }}>
-                          <td className="px-2 py-1 text-center">{p.iddoc}</td>
-                          <td className="px-2 py-1 text-center">{p.idreg}</td>
+                        <tr key={i} className="hover:bg-slate-50">
                           <td className="px-2 py-1">{p.docnombre}</td>
                           <td className="px-2 py-1 truncate max-w-[200px]">{p.docdetalle}</td>
-                          <td className="px-2 py-1 text-center">
-                            <button type="button" onClick={(e) => { e.stopPropagation(); setDocs((prev) => prev.filter((_, j) => j !== i)); setSaveMessage({ type: "success", text: "Documento eliminado" }); }} className="text-red-500 hover:text-red-700"><Trash2 size={11} /></button>
-                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -1623,6 +1604,28 @@ export default function PrimeraInscripcionModal({
 
       {/* ── Búsqueda de vías ── */}
       <ViaBusquedaModal isOpen={viaModalOpen} onClose={() => setViaModalOpen(false)} onSelect={handleViaSelect} />
+
+      {/* ── Predio Rústico (autovalúo del terreno) ── */}
+      <RusticoModal
+        isOpen={rusticoOpen}
+        onClose={() => setRusticoOpen(false)}
+        codigo={codigoContribuyente}
+        anno={annoSeleccionado}
+        codPred={codPred || codPredProp || ""}
+        anexo={anexo || anexoProp || ""}
+        subAnexo={subAnexo || subAnexoProp || ""}
+      />
+
+      {/* ── Inquilinos (determinación inquilino del predio) ── */}
+      <InquilinoModal
+        isOpen={inquilinoOpen}
+        onClose={() => setInquilinoOpen(false)}
+        codigo={codigoContribuyente}
+        anno={annoSeleccionado}
+        codPred={codPred || codPredProp || ""}
+        anexo={anexo || anexoProp || ""}
+        subAnexo={subAnexo || subAnexoProp || ""}
+      />
     </div>
   );
 }

@@ -416,3 +416,484 @@ describe('DeclaracionJuradaService.getPredioCombos — placeholders', () => {
     expect(combos.detalle_inst).toEqual(expected);
   });
 });
+
+/**
+ * Mantenimiento de Predio — selects de adquisición/motivo en modo edición.
+ * Legacy prediostAction: cmbTipoAdqui=[57], cmbMotivoReg=[58], cmbMotivoDec=[66].
+ */
+describe('DeclaracionJuradaService.getPredioData — adquisición y motivos', () => {
+  let service: DeclaracionJuradaService;
+  let executeProcedure: jest.Mock;
+
+  beforeEach(async () => {
+    executeProcedure = jest.fn();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DeclaracionJuradaService,
+        {
+          provide: DatabaseService,
+          useValue: {
+            executeProcedure,
+            query: jest.fn(),
+            queryWithParams: jest.fn(),
+          },
+        },
+      ],
+    }).compile();
+    service = module.get<DeclaracionJuradaService>(DeclaracionJuradaService);
+  });
+
+  it('mapea cmbTipoAdqui/cmbMotivoReg/cmbMotivoDec desde las columnas del SP', async () => {
+    executeProcedure.mockImplementation(
+      async (_sp: string, params: Record<string, any>) => {
+        if (Number(params.msquery) === 1) {
+          return {
+            recordset: [
+              {
+                codigo: '0279126',
+                anno: '2026',
+                cod_pred: 'P01',
+                anexo: '1',
+                sub_anexo: '0',
+                id_tipoadqui: '05',
+                id_tipo_motivo: '02',
+                motivo_declaracion_id: '03',
+              },
+            ],
+          };
+        }
+        return { recordset: [] };
+      },
+    );
+
+    const result = await service.getPredioData('0279126', '2026', 'P01', '1', '0');
+
+    expect(result.cmbTipoAdqui).toBe('05');
+    expect(result.cmbMotivoReg).toBe('02');
+    expect(result.cmbMotivoDec).toBe('03');
+  });
+});
+
+/**
+ * Rústico — port del modal legacy rentas/rustico (Rentas.sp_MPRpred @buscar 1..8).
+ * Spec: odd/tasks/rustico.md (S2-S7, S10). T1 backend.
+ */
+describe('DeclaracionJuradaService — Rústico', () => {
+  let service: DeclaracionJuradaService;
+  let executeProcedure: jest.Mock;
+
+  beforeEach(async () => {
+    executeProcedure = jest.fn();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DeclaracionJuradaService,
+        {
+          provide: DatabaseService,
+          useValue: {
+            executeProcedure,
+            query: jest.fn(),
+            queryWithParams: jest.fn(),
+          },
+        },
+      ],
+    }).compile();
+    service = module.get<DeclaracionJuradaService>(DeclaracionJuradaService);
+  });
+
+  const predio = {
+    codigo: '0279126',
+    anno: '2026',
+    cod_pred: 'P01',
+    anexo: '1',
+    sub_anexo: '0',
+  };
+
+  describe('getRusticoGrid', () => {
+    it('ejecuta sp_MPRpred @buscar=4 con los 5 parámetros del predio y mapea las columnas por posición', async () => {
+      executeProcedure.mockResolvedValueOnce({
+        recordset: [
+          // v[0..6] irrelevantes; idx=[10], catego=[11], tierra=[12],
+          // arancel=[7], hectaria=[8], valuo=[9].
+          {
+            c0: '0',
+            c1: 'x',
+            c2: 'x',
+            c3: 'x',
+            c4: 'x',
+            c5: 'x',
+            c6: 'x',
+            c7: ' 1.50 ',
+            c8: ' 12.5 ',
+            c9: ' 18.75 ',
+            c10: ' 7 ',
+            c11: ' PURÉ ',
+            c12: null,
+          },
+        ],
+      });
+
+      const rows = await service.getRusticoGrid(predio);
+
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MPRpred]', {
+        buscar: 4,
+        codigo: '0279126',
+        anno: '2026',
+        cod_pred: 'P01',
+        anexo: '1',
+        sub_anexo: '0',
+      });
+      expect(rows).toEqual([
+        {
+          idx: '7',
+          tierra: '',
+          catego: 'PURÉ',
+          arancel: '1.50',
+          hectaria: '12.5',
+          valuo: '18.75',
+        },
+      ]);
+    });
+  });
+
+  describe('crearRustico', () => {
+    it('ejecuta sp_MPRpred @buscar=1 con los 5 parámetros del predio', async () => {
+      executeProcedure.mockResolvedValueOnce({ recordset: [] });
+
+      await service.crearRustico(predio);
+
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MPRpred]', {
+        buscar: 1,
+        codigo: '0279126',
+        anno: '2026',
+        cod_pred: 'P01',
+        anexo: '1',
+        sub_anexo: '0',
+      });
+    });
+  });
+
+  describe('getRusticoModificar', () => {
+    it('consulta buscar=6/7/5, limpia los combos y devuelve la fila actual por posición', async () => {
+      executeProcedure.mockImplementation(
+        async (_sp: string, params: Record<string, any>) => {
+          const buscar = Number(params.buscar);
+          if (buscar === 6) {
+            return {
+              recordset: [
+                { c0: '', c1: 'Seleccionar' },
+                { c0: '01', c1: 'PASTO CULTIVADO' },
+                { c0: '01', c1: 'PASTO CULTIVADO DUP' },
+                { c0: '02', c1: '[Seleccione]' },
+                { c0: '03', c1: 'PASTO NATURAL' },
+              ],
+            };
+          }
+          if (buscar === 7) {
+            return {
+              recordset: [
+                { c0: 'A', c1: 'CATEGORIA A' },
+                { c0: 'B', c1: 'CATEGORIA B' },
+              ],
+            };
+          }
+          return {
+            recordset: [
+              {
+                c0: 'x',
+                c1: 'x',
+                c2: 'x',
+                c3: 'x',
+                c4: 'x',
+                c5: ' 03 ',
+                c6: ' B ',
+                c7: ' 1.50 ',
+                c8: ' 12.5 ',
+                c9: ' 18.75 ',
+              },
+            ],
+          };
+        },
+      );
+
+      const data = await service.getRusticoModificar('7');
+
+      const buscar5Call = executeProcedure.mock.calls.find(
+        (call) => Number(call[1].buscar) === 5,
+      );
+      expect(buscar5Call[0]).toBe('[Rentas].[sp_MPRpred]');
+      expect(buscar5Call[1]).toEqual({ buscar: 5, idx: '7' });
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MPRpred]', {
+        buscar: 6,
+      });
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MPRpred]', {
+        buscar: 7,
+      });
+      expect(data.clasificaciones).toEqual([
+        { value: '01', label: 'PASTO CULTIVADO' },
+        { value: '03', label: 'PASTO NATURAL' },
+      ]);
+      expect(data.categorias).toEqual([
+        { value: 'A', label: 'CATEGORIA A' },
+        { value: 'B', label: 'CATEGORIA B' },
+      ]);
+      expect(data.actual).toEqual({
+        idx: '7',
+        idArancel: '03',
+        idCategoria: 'B',
+        arancel: '1.50',
+        hectareas: '12.5',
+        valuo: '18.75',
+      });
+    });
+
+    it("sin fila en buscar=5 lanza 'No se encontró el terreno rústico.'", async () => {
+      executeProcedure.mockResolvedValue({ recordset: [] });
+
+      await expect(service.getRusticoModificar('7')).rejects.toThrow(
+        'No se encontró el terreno rústico.',
+      );
+    });
+  });
+
+  describe('grabarRustico', () => {
+    it('quita las comas del área y devuelve el mensaje (primera columna del SP)', async () => {
+      executeProcedure.mockResolvedValueOnce({
+        recordset: [{ mensaje: ' Se grabo el terreno correctamente. ' }],
+      });
+
+      const mensaje = await service.grabarRustico({
+        idx: '7',
+        cbClasificacion: '03',
+        cbinCategoria: 'B',
+        txtareaterreno: '1,234.5',
+      });
+
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MPRpred]', {
+        buscar: 2,
+        idx: '7',
+        id_arancel00: '03',
+        id_categ00: 'B',
+        hectareas00: '1234.5',
+      });
+      expect(mensaje).toBe('Se grabo el terreno correctamente.');
+    });
+  });
+
+  describe('eliminarRustico', () => {
+    it('ejecuta sp_MPRpred @buscar=3 con @idx', async () => {
+      executeProcedure.mockResolvedValueOnce({ recordset: [] });
+
+      await service.eliminarRustico('7');
+
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MPRpred]', {
+        buscar: 3,
+        idx: '7',
+      });
+    });
+  });
+
+  describe('getRusticoArancel', () => {
+    it('ejecuta sp_MPRpred @buscar=8 y devuelve el arancel de la primera columna', async () => {
+      executeProcedure.mockResolvedValueOnce({
+        recordset: [{ arancel: ' 1.50 ' }],
+      });
+
+      const arancel = await service.getRusticoArancel({
+        getvalue: '7',
+        cbClasificacion: '03',
+        cbinCategoria: 'B',
+      });
+
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MPRpred]', {
+        buscar: 8,
+        idx: '7',
+        id_arancel00: '03',
+        id_categ00: 'B',
+      });
+      expect(arancel).toBe('1.50');
+    });
+  });
+});
+
+/**
+ * Inquilino — port del modal legacy inquilino (Rentas.sp_MInquilino @buscar 1..5).
+ * Spec: odd/tasks/inquilino.md (S2-S7, S10). T1 backend.
+ */
+describe('DeclaracionJuradaService — Inquilino', () => {
+  let service: DeclaracionJuradaService;
+  let executeProcedure: jest.Mock;
+
+  beforeEach(async () => {
+    executeProcedure = jest.fn();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DeclaracionJuradaService,
+        {
+          provide: DatabaseService,
+          useValue: {
+            executeProcedure,
+            query: jest.fn(),
+            queryWithParams: jest.fn(),
+          },
+        },
+      ],
+    }).compile();
+    service = module.get<DeclaracionJuradaService>(DeclaracionJuradaService);
+  });
+
+  const predio = {
+    codigo: '0279126',
+    anno: '2026',
+    cod_pred: 'P01',
+    anexo: '1',
+    sub_anexo: '0',
+  };
+
+  describe('getInquilinoGrid', () => {
+    it('ejecuta sp_MInquilino @buscar=4 con los 5 parámetros del predio y mapea las columnas por posición', async () => {
+      executeProcedure.mockResolvedValueOnce({
+        recordset: [
+          // v[0..4] irrelevantes; codigo=[5], nombre=[6], areaConstruida=[7],
+          // idx=[8], estado=[9], desde=[10], hasta=[11].
+          {
+            c0: 'x',
+            c1: 'x',
+            c2: 'x',
+            c3: 'x',
+            c4: 'x',
+            c5: ' 12345 ',
+            c6: ' JUAN PEREZ ',
+            c7: ' 45.50 ',
+            c8: ' 7 ',
+            c9: ' 1 ',
+            c10: ' 01 ',
+            c11: null,
+          },
+        ],
+      });
+
+      const rows = await service.getInquilinoGrid(predio);
+
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MInquilino]', {
+        buscar: 4,
+        codigo: '0279126',
+        anno: '2026',
+        cod_pred: 'P01',
+        anexo: '1',
+        sub_anexo: '0',
+      });
+      expect(rows).toEqual([
+        {
+          idx: '7',
+          codigo: '12345',
+          nombre: 'JUAN PEREZ',
+          areaConstruida: '45.50',
+          estado: '1',
+          desde: '01',
+          hasta: '',
+        },
+      ]);
+    });
+  });
+
+  describe('crearInquilino', () => {
+    it('ejecuta sp_MInquilino @buscar=1 con los 5 parámetros del predio', async () => {
+      executeProcedure.mockResolvedValueOnce({ recordset: [] });
+
+      await service.crearInquilino(predio);
+
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MInquilino]', {
+        buscar: 1,
+        codigo: '0279126',
+        anno: '2026',
+        cod_pred: 'P01',
+        anexo: '1',
+        sub_anexo: '0',
+      });
+    });
+  });
+
+  describe('getInquilinoModificar', () => {
+    it('ejecuta sp_MInquilino @buscar=5 con @idx y devuelve la fila actual por posición', async () => {
+      executeProcedure.mockResolvedValueOnce({
+        recordset: [
+          {
+            c0: 'x',
+            c1: 'x',
+            c2: ' 12345 ',
+            c3: ' JUAN PEREZ ',
+            c4: ' 45.50 ',
+            c5: ' 01 ',
+            c6: ' 02 ',
+          },
+        ],
+      });
+
+      const data = await service.getInquilinoModificar('7');
+
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MInquilino]', {
+        buscar: 5,
+        idx: '7',
+      });
+      expect(data).toEqual({
+        idx: '7',
+        codigo: '12345',
+        nombre: 'JUAN PEREZ',
+        areaConstruida: '45.50',
+        desde: '01',
+        hasta: '02',
+      });
+    });
+
+    it("sin fila en buscar=5 lanza 'No se encontró el inquilino.'", async () => {
+      executeProcedure.mockResolvedValue({ recordset: [] });
+
+      await expect(service.getInquilinoModificar('7')).rejects.toThrow(
+        'No se encontró el inquilino.',
+      );
+    });
+  });
+
+  describe('grabarInquilino', () => {
+    it('quita las comas del área construida, envía operador/estación y devuelve el mensaje (primera columna del SP)', async () => {
+      executeProcedure.mockResolvedValueOnce({
+        recordset: [{ mensaje: ' Listoooo ' }],
+      });
+
+      const mensaje = await service.grabarInquilino({
+        idx: '7',
+        txtcodigoin: '12345',
+        txtareain: '1,234.50',
+        txtdesde: '01',
+        txthasta: '02',
+        operador: 'JDOE',
+        estacion: '10.0.0.5',
+      });
+
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MInquilino]', {
+        buscar: 2,
+        idx: '7',
+        codigo_inqui: '12345',
+        area_construida: '1234.50',
+        desde: '01',
+        hasta: '02',
+        estacion: '10.0.0.5',
+        operador: 'JDOE',
+      });
+      expect(mensaje).toBe('Listoooo');
+    });
+  });
+
+  describe('eliminarInquilino', () => {
+    it('ejecuta sp_MInquilino @buscar=3 con @idx', async () => {
+      executeProcedure.mockResolvedValueOnce({ recordset: [] });
+
+      await service.eliminarInquilino('7');
+
+      expect(executeProcedure).toHaveBeenCalledWith('[Rentas].[sp_MInquilino]', {
+        buscar: 3,
+        idx: '7',
+      });
+    });
+  });
+});

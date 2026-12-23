@@ -728,6 +728,9 @@ export interface PredioDataResult {
   cmbCondicion: string;
   cmbCondicionpredio: string;
   cmbInterior: string;
+  cmbTipoAdqui: string;
+  cmbMotivoReg: string;
+  cmbMotivoDec: string;
   cmbSituacionPredio: string;
   txtNroCond: string;
   txtNroPiso: string;
