@@ -37,6 +37,61 @@ describe('AccesosService', () => {
     );
   });
 
+  describe('search', () => {
+    it('reads the total from the unnamed count column and pages 10 rows at a time', async () => {
+      // El SP @busc=6 devuelve la columna del total sin nombre: { "": 401 }.
+      db.executeProcedure
+        .mockResolvedValueOnce({ recordset: [{ '': 401 }] })
+        .mockResolvedValueOnce({
+          recordset: [
+            {
+              id_acceso: '01.00.00',
+              orden: 'M',
+              nombre: 'Administración Tributaria',
+              id_objeto: '',
+              icono: '',
+              doform: '',
+              nestado: 1,
+            },
+          ],
+        });
+
+      const dto = { page: 1, pageSize: 10 };
+      const result = await service.search(dto);
+
+      expect(db.executeProcedure).toHaveBeenNthCalledWith(
+        1,
+        '[Acceso].[SP_MAcceso]',
+        expect.objectContaining({ busc: 6 }),
+      );
+      expect(db.executeProcedure).toHaveBeenNthCalledWith(
+        2,
+        '[Acceso].[SP_MAcceso]',
+        expect.objectContaining({ busc: 5, inicio: 1, final: 10 }),
+      );
+      expect(result.total).toBe(401);
+      expect(result.totalPages).toBe(41);
+      expect(result.page).toBe(1);
+      expect(result.pageSize).toBe(10);
+      expect(result.data).toHaveLength(1);
+    });
+
+    it('requests the 10-row range of the selected page', async () => {
+      db.executeProcedure
+        .mockResolvedValueOnce({ recordset: [{ '': 401 }] })
+        .mockResolvedValueOnce({ recordset: [] });
+
+      const dto = { page: 2, pageSize: 10 };
+      await service.search(dto);
+
+      expect(db.executeProcedure).toHaveBeenNthCalledWith(
+        2,
+        '[Acceso].[SP_MAcceso]',
+        expect.objectContaining({ busc: 5, inicio: 11, final: 20 }),
+      );
+    });
+  });
+
   describe('getById', () => {
     it('filters by id_acceso + orden, the real primary key', async () => {
       db.executeProcedure.mockResolvedValue({

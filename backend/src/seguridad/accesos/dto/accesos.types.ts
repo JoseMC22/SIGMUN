@@ -11,12 +11,6 @@ export interface SpAccesoRow {
   ROW: number;
 }
 
-// ── SP result: @busc=6 (total count) ──
-
-export interface SpAccesoTotal {
-  total: number;
-}
-
 // ── Domain types ──
 
 export interface AccesoRow {

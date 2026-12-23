@@ -63,6 +63,47 @@ describe('UsuariosService', () => {
     );
   });
 
+  describe('search', () => {
+    it('reads the total from the unnamed count column and pages 10 rows at a time', async () => {
+      // El SP @busc=6 devuelve la columna del total sin nombre: { "": 315 }.
+      db.executeProcedure
+        .mockResolvedValueOnce({ recordset: [{ '': 315 }] })
+        .mockResolvedValueOnce({
+          recordset: [
+            {
+              id_usuario: '5',
+              nombre: 'Ana Pérez',
+              area: '1',
+              perfil: 'Perfil',
+              vlogin: 'aperez',
+              nestado: '1',
+              ROW: 1,
+            },
+          ],
+        });
+
+      const result = await service.search({
+        page: 1,
+        pageSize: 10,
+      });
+
+      expect(db.executeProcedure).toHaveBeenNthCalledWith(
+        1,
+        '[Acceso].[sp_TblUsuarios]',
+        expect.objectContaining({ busc: 6 }),
+      );
+      expect(db.executeProcedure).toHaveBeenNthCalledWith(
+        2,
+        '[Acceso].[sp_TblUsuarios]',
+        expect.objectContaining({ busc: 5, inicio: 1, final: 10 }),
+      );
+      expect(result.total).toBe(315);
+      expect(result.totalPages).toBe(32);
+      expect(result.page).toBe(1);
+      expect(result.pageSize).toBe(10);
+    });
+  });
+
   describe('updateUsuario', () => {
     it('invalidates the menu for both the new and the previous login', async () => {
       await service.updateUsuario(updateDto);

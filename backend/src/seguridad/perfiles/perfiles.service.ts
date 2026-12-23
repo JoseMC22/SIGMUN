@@ -12,13 +12,13 @@ import {
   ModuloRow,
   AccesoRow,
   SpPerfilRow,
-  SpPerfilTotal,
   SpPerfilDetail,
   SpModuloRow,
   SpAccesoRow as SpPerfilAccesoRow,
   SpPerfilAcceso,
   SpObjetoRow,
 } from './dto/perfiles.types';
+import { readSpTotal } from '../../common/utils/sp-result';
 
 // ── Pure pagination helper ──
 
@@ -44,7 +44,7 @@ export class PerfilesService {
     const { inicio, final } = calculatePaginationParams(page, pageSize);
 
     // Total count (@busc='6' — params: id_perfil, nombre, nest, returns single scalar)
-    const totalResult = await this.db.executeProcedure<SpPerfilTotal>(
+    const totalResult = await this.db.executeProcedure<Record<string, number>>(
       '[Acceso].[sp_TblPerfil]',
       {
         busc: 6,
@@ -53,8 +53,7 @@ export class PerfilesService {
         nest: estado ?? '',
       },
     );
-    const totalRow = totalResult.recordset[0];
-    const total = totalRow?.total ?? 0;
+    const total = readSpTotal(totalResult);
 
     // Paginated rows (@busc='5' — params: id_perfil, nombre, nest, inicio, final)
     const rowsResult = await this.db.executeProcedure<SpPerfilRow>(

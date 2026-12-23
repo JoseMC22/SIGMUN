@@ -5,7 +5,6 @@ import { SearchUsuarioDto } from './dto/search-usuario.dto';
 import { UpdateUsuarioDto, CambiarClaveDto } from './dto/update-usuario.dto';
 import {
   SpUsuariosRow,
-  SpUsuariosTotal,
   SpAreaRow,
   SpPerfilRow,
   SpUsuarioDetalleRow,
@@ -19,6 +18,7 @@ import {
   CajeroOption,
   PaginatedResponse,
 } from './dto/usuarios.types';
+import { readSpTotal } from '../../common/utils/sp-result';
 
 // ── Pure pagination helper (tested directly via T3) ──
 
@@ -66,7 +66,7 @@ export class UsuariosService {
     const { inicio, final } = calculatePaginationParams(page, pageSize);
 
     // Total count — extract the first numeric value from whatever column the SP returns
-    const totalResult = await this.db.executeProcedure<SpUsuariosTotal>(
+    const totalResult = await this.db.executeProcedure<Record<string, number>>(
       '[Acceso].[sp_TblUsuarios]',
       {
         busc: 6,
@@ -78,8 +78,7 @@ export class UsuariosService {
         nest: estado ?? '',
       },
     );
-    const totalRow = totalResult.recordset[0];
-    const total = totalRow?.total ?? 0;
+    const total = readSpTotal(totalResult);
 
     // Rows
     const rowsResult = await this.db.executeProcedure<SpUsuariosRow>(

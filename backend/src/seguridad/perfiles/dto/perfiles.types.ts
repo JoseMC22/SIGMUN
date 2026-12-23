@@ -7,10 +7,6 @@ export interface SpPerfilRow {
   ROW: number;
 }
 
-export interface SpPerfilTotal {
-  total: number;
-}
-
 // ── SP result: busc='3' (perfil detail) ──
 
 export interface SpPerfilDetail {
