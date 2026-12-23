@@ -23,11 +23,48 @@ import {
 } from "./components/predios-table";
 import { PrediosPagination } from "./components/predios-pagination";
 import { PrediosHeader } from "./components/predios-header";
+import { formatNumber } from "./format";
 
 /** Filas por página de la grilla (fijo). */
 const GRID_PAGE_SIZE = 10;
 /** Tope de filas de la re-consulta de exportación (igual al DTO del backend). */
 const EXPORT_MAX_ROWS = 100000;
+
+/** Columnas de la exportación (Excel y PDF comparten encabezados y orden). */
+const EXPORT_COLUMNS: Array<
+  [string, (r: PredioInconsistenciaRow) => string | number]
+> = [
+  ["Código", (r) => r.codigo],
+  ["Nombre", (r) => r.nombre],
+  ["Cód. Pred", (r) => r.cod_pred],
+  ["Anexo", (r) => r.anexo],
+  ["Sub Anexo", (r) => r.sub_anexo],
+  ["Dirección", (r) => r.direcion],
+  ["Uso", (r) => r.uso],
+  ["Área Terreno", (r) => r.area_terreno],
+  ["% Propiedad", (r) => r.porcen_propiedad],
+  ["Val. Terreno", (r) => r.val_total_terreno],
+  ["Val. Constru.", (r) => r.val_total_constru],
+  ["Total Autoavalúo", (r) => r.total_autoavaluo],
+  ["ROW", (r) => r.ROW],
+];
+
+/** Columnas numéricas del PDF: miles con coma, 2 decimales, alineadas a la derecha. */
+const PDF_NUMERIC_COLUMNS = new Set([
+  "Área Terreno",
+  "% Propiedad",
+  "Val. Terreno",
+  "Val. Constru.",
+  "Total Autoavalúo",
+]);
+
+function exportRecord(
+  row: PredioInconsistenciaRow,
+): Record<string, string | number> {
+  return Object.fromEntries(
+    EXPORT_COLUMNS.map(([header, get]) => [header, get(row)]),
+  );
+}
 
 export default function InconsistenciaPrediosPage() {
   const [filters, setFilters] = useState<PrediosFilterValues>({
@@ -47,6 +84,7 @@ export default function InconsistenciaPrediosPage() {
   const [tipos, setTipos] = useState<TipoInconsistenciaOption[]>([]);
   const [usos, setUsos] = useState<UsoPredioOption[]>([]);
   const [exporting, setExporting] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   // Fallo de combos durante el bootstrap → estado de error con Reintentar que
   // re-ejecuta TODO el bootstrap (combos + primera búsqueda), nunca un search suelto.
   const [combosError, setCombosError] = useState<string | null>(null);
@@ -205,23 +243,7 @@ export default function InconsistenciaPrediosPage() {
     try {
       const allData = await fetchAllFilteredRecords(exportFilters);
       const XLSX = await import("xlsx");
-      const ws = XLSX.utils.json_to_sheet(
-        allData.map((r) => ({
-          "Código": r.codigo,
-          "Nombre": r.nombre,
-          "Cód. Pred": r.cod_pred,
-          "Anexo": r.anexo,
-          "Sub Anexo": r.sub_anexo,
-          "Dirección": r.direcion,
-          "Uso": r.uso,
-          "Área Terreno": r.area_terreno,
-          "% Propiedad": r.porcen_propiedad,
-          "Val. Terreno": r.val_total_terreno,
-          "Val. Constru.": r.val_total_constru,
-          "Total Autoavalúo": r.total_autoavaluo,
-          "ROW": r.ROW,
-        })),
-      );
+      const ws = XLSX.utils.json_to_sheet(allData.map(exportRecord));
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Inconsistencia de Predios");
       XLSX.writeFile(
@@ -232,6 +254,61 @@ export default function InconsistenciaPrediosPage() {
       if (token === exportSeq.current) setError("Error al exportar Excel");
     } finally {
       if (token === exportSeq.current) setExporting(false);
+    }
+  }, [fetchAllFilteredRecords, filters]);
+
+  // ── Exportación a PDF (client-side) ────────────────────
+
+  const exportToPdf = useCallback(async () => {
+    const token = ++exportSeq.current;
+    const exportFilters =
+      lastSearchedFilters.current ?? {
+        idAcceso: filters.idAcceso,
+        anno: Number(filters.anno) || new Date().getFullYear(),
+      };
+    setExportingPdf(true);
+    setError(null);
+    try {
+      const allData = await fetchAllFilteredRecords(exportFilters);
+      const { default: jsPDF } = await import("jspdf");
+      const { default: autoTable } = await import("jspdf-autotable");
+      const doc = new jsPDF({ orientation: "landscape", format: "a3" });
+      doc.text("Inconsistencia de Predios", 14, 10);
+      doc.text(
+        `Año: ${exportFilters.anno} - Tipo: ${exportFilters.idAcceso}`,
+        14,
+        15,
+      );
+      const headers = EXPORT_COLUMNS.map(([header]) => header);
+      const body = allData.map((row) =>
+        EXPORT_COLUMNS.map(([header, get]) => {
+          const value = get(row);
+          return PDF_NUMERIC_COLUMNS.has(header)
+            ? formatNumber(value)
+            : String(value ?? "");
+        }),
+      );
+      const columnStyles: Record<number, { halign: "right" }> = {};
+      EXPORT_COLUMNS.forEach(([header], index) => {
+        if (PDF_NUMERIC_COLUMNS.has(header)) {
+          columnStyles[index] = { halign: "right" };
+        }
+      });
+      autoTable(doc, {
+        startY: 20,
+        head: [headers],
+        body,
+        styles: { fontSize: 7 },
+        headStyles: { fillColor: [30, 48, 80] },
+        columnStyles,
+      });
+      doc.save(
+        `inconsistencia-predios-${exportFilters.anno}-${exportFilters.idAcceso}.pdf`,
+      );
+    } catch {
+      if (token === exportSeq.current) setError("Error al exportar PDF");
+    } finally {
+      if (token === exportSeq.current) setExportingPdf(false);
     }
   }, [fetchAllFilteredRecords, filters]);
 
@@ -249,6 +326,8 @@ export default function InconsistenciaPrediosPage() {
         onSearch={handleSearch}
         onExport={exportToExcel}
         exporting={exporting}
+        onExportPdf={exportToPdf}
+        exportingPdf={exportingPdf}
       />
 
       {/* Info de resultados */}

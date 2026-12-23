@@ -2,6 +2,7 @@
 
 import { AlertCircle, FolderSearch, RotateCcw, SearchX } from "lucide-react";
 import type { PredioInconsistenciaRow } from "@/actions/inconsistencia/predios";
+import { formatNumber } from "../format";
 
 // ── Skeleton de carga ────────────────────────────────────
 
@@ -64,6 +65,8 @@ const COLUMNS: {
   key: keyof PredioInconsistenciaRow;
   label: string;
   align?: "right";
+  /** Número con miles y 2 decimales (mismo formato que el PDF). */
+  numeric?: boolean;
 }[] = [
   { key: "codigo", label: "Código" },
   { key: "nombre", label: "Nombre" },
@@ -72,11 +75,11 @@ const COLUMNS: {
   { key: "sub_anexo", label: "Sub Anexo" },
   { key: "direcion", label: "Dirección" },
   { key: "uso", label: "Uso" },
-  { key: "area_terreno", label: "Área Terreno", align: "right" },
-  { key: "porcen_propiedad", label: "% Propiedad", align: "right" },
-  { key: "val_total_terreno", label: "Val. Terreno", align: "right" },
-  { key: "val_total_constru", label: "Val. Constru.", align: "right" },
-  { key: "total_autoavaluo", label: "Total Autoavalúo", align: "right" },
+  { key: "area_terreno", label: "Área Terreno", align: "right", numeric: true },
+  { key: "porcen_propiedad", label: "% Propiedad", align: "right", numeric: true },
+  { key: "val_total_terreno", label: "Val. Terreno", align: "right", numeric: true },
+  { key: "val_total_constru", label: "Val. Constru.", align: "right", numeric: true },
+  { key: "total_autoavaluo", label: "Total Autoavalúo", align: "right", numeric: true },
   { key: "ROW", label: "ROW", align: "right" },
 ];
 
@@ -119,9 +122,11 @@ export function PrediosGrid({ data }: { data: PredioInconsistenciaRow[] }) {
                       c.align === "right" ? "text-right font-mono" : ""
                     }`}
                   >
-                    {typeof value === "number"
-                      ? value.toLocaleString()
-                      : String(value ?? "")}
+                    {c.numeric
+                      ? formatNumber(value as string | number | null)
+                      : typeof value === "number"
+                        ? value.toLocaleString()
+                        : String(value ?? "")}
                   </td>
                 );
               })}

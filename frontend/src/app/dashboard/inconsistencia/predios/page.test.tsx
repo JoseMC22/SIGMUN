@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+
+// Instancia de jsPDF accesible para aserciones (vi.hoisted: la factory de
+// vi.mock se iza antes que estos mocks).
+const pdfMocks = vi.hoisted(() => ({
+  docText: vi.fn(),
+  docSave: vi.fn(),
+}));
 
 // Mock the server actions module before any imports
 vi.mock("@/actions/inconsistencia/predios", () => ({
@@ -18,7 +25,19 @@ vi.mock("xlsx", () => ({
   writeFile: vi.fn(),
 }));
 
+// Mock de jspdf / jspdf-autotable (dynamic imports)
+vi.mock("jspdf", () => ({
+  default: class {
+    text = pdfMocks.docText;
+    save = pdfMocks.docSave;
+  },
+}));
+vi.mock("jspdf-autotable", () => ({
+  default: vi.fn(),
+}));
+
 import * as XLSX from "xlsx";
+import autoTable from "jspdf-autotable";
 
 import {
   searchInconsistenciasAction,
@@ -94,6 +113,7 @@ describe("InconsistenciaPrediosPage", () => {
         "control-uso",
         "control-buscar",
         "control-exportar",
+        "control-exportar-pdf",
       ];
       const els = ids.map((id) => screen.getByTestId(id));
 
@@ -164,6 +184,18 @@ describe("InconsistenciaPrediosPage", () => {
       expect(headers[12]).toHaveTextContent(/^row$/i);
 
       expect(screen.getByText("AV. SIEMPRE VIVA 123")).toBeInTheDocument();
+
+      // Columnas numéricas: miles con coma, 2 decimales y alineadas a la derecha.
+      expect(screen.getByText("120.50")).toBeInTheDocument();
+      expect(screen.getByText("100.00")).toBeInTheDocument();
+      const terreno = screen.getByText("50,000.00");
+      expect(terreno).toBeInTheDocument();
+      expect(screen.getByText("80,000.00")).toBeInTheDocument();
+      expect(terreno.closest("td")?.className).toContain("text-right");
+      // ROW sigue siendo entero.
+      const fila = screen.getByText("C-001").closest("tr");
+      expect(fila).not.toBeNull();
+      expect(within(fila as HTMLElement).getByText("1")).toBeInTheDocument();
     });
   });
 
@@ -495,6 +527,99 @@ describe("InconsistenciaPrediosPage", () => {
           `inconsistencia-predios-${CURRENT_YEAR}-30.01.01.xlsx`,
         );
       });
+    });
+  });
+
+  // ── Exportar a PDF ──────────────────────────────────────
+
+  describe("exportación a PDF", () => {
+    it("re-consulta el filtro completo y exporta todas las filas", async () => {
+      const exportRows: PredioInconsistenciaRow[] = [
+        mockRows[0],
+        { ...mockRows[0], codigo: "C-002", cod_pred: "P-002", ROW: 2 },
+      ];
+
+      render(<InconsistenciaPrediosPage />);
+      await screen.findByTestId("inconsistencia-predios-grid");
+
+      vi.mocked(autoTable).mockClear();
+      pdfMocks.docSave.mockClear();
+      mockedSearch.mockClear();
+      mockedSearch.mockResolvedValue({
+        success: true as const,
+        data: exportRows,
+        total: 2,
+        page: 1,
+        pageSize: 100000,
+        totalPages: 1,
+      });
+
+      fireEvent.click(screen.getByTestId("control-exportar-pdf"));
+
+      await waitFor(() => {
+        expect(pdfMocks.docSave).toHaveBeenCalledWith(
+          `inconsistencia-predios-${CURRENT_YEAR}-30.01.01.pdf`,
+        );
+      });
+
+      expect(mockedSearch).toHaveBeenCalledWith(
+        { idAcceso: "30.01.01", anno: CURRENT_YEAR },
+        1,
+        100000,
+      );
+
+      const options = vi.mocked(autoTable).mock.calls[0][1] as {
+        head: string[][];
+        body: string[][];
+        columnStyles: Record<number, { halign: string }>;
+      };
+      expect(options.head[0]).toHaveLength(13);
+      expect(options.head[0][0]).toBe("Código");
+      expect(options.head[0][5]).toBe("Dirección");
+      expect(options.body).toHaveLength(2);
+      expect(options.body[0][0]).toBe("C-001");
+      expect(options.body[1][0]).toBe("C-002");
+
+      // Columnas numéricas: miles con coma, 2 decimales y alineadas a la derecha.
+      expect(options.body[0][7]).toBe("120.50");
+      expect(options.body[0][8]).toBe("100.00");
+      expect(options.body[0][9]).toBe("50,000.00");
+      expect(options.body[0][10]).toBe("30,000.00");
+      expect(options.body[0][11]).toBe("80,000.00");
+      expect(options.body[0][12]).toBe("1");
+      expect(options.columnStyles).toMatchObject({
+        7: { halign: "right" },
+        8: { halign: "right" },
+        9: { halign: "right" },
+        10: { halign: "right" },
+        11: { halign: "right" },
+      });
+      expect(options.columnStyles[0]).toBeUndefined();
+      expect(options.columnStyles[6]).toBeUndefined();
+      expect(pdfMocks.docText).toHaveBeenCalledWith(
+        "Inconsistencia de Predios",
+        14,
+        10,
+      );
+    });
+
+    it("muestra error cuando falla la re-consulta para el PDF", async () => {
+      render(<InconsistenciaPrediosPage />);
+      await screen.findByTestId("inconsistencia-predios-grid");
+
+      pdfMocks.docSave.mockClear();
+      mockedSearch.mockClear();
+      mockedSearch.mockResolvedValue({
+        success: false as const,
+        error: "Fallo la búsqueda",
+      });
+
+      fireEvent.click(screen.getByTestId("control-exportar-pdf"));
+
+      expect(
+        await screen.findByText("Error al exportar PDF"),
+      ).toBeInTheDocument();
+      expect(pdfMocks.docSave).not.toHaveBeenCalled();
     });
   });
 });
