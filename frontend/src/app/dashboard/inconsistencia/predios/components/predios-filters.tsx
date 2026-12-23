@@ -1,6 +1,6 @@
 "use client";
 
-import { FileSpreadsheet, Search } from "lucide-react";
+import { FileDown, FileSpreadsheet, Search } from "lucide-react";
 import type {
   TipoInconsistenciaOption,
   UsoPredioOption,
@@ -30,6 +30,9 @@ interface PrediosFiltersProps {
   /** Definido solo cuando la exportación client-side está disponible. */
   onExport?: () => void;
   exporting?: boolean;
+  /** Exportación a PDF (client-side). */
+  onExportPdf?: () => void;
+  exportingPdf?: boolean;
 }
 
 /**
@@ -44,6 +47,8 @@ export function PrediosFilters({
   onSearch,
   onExport,
   exporting = false,
+  onExportPdf,
+  exportingPdf = false,
 }: PrediosFiltersProps) {
   return (
     <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
@@ -131,7 +136,7 @@ export function PrediosFilters({
           </div>
 
           {/* Buscar + Exportar */}
-          <div className="flex items-center gap-2 md:col-span-4">
+          <div className="flex flex-wrap items-center gap-2 md:col-span-4">
             <button
               type="button"
               data-testid="control-buscar"
@@ -150,6 +155,16 @@ export function PrediosFilters({
             >
               <FileSpreadsheet size={12} />
               {exporting ? "Exportando..." : "Exportar a Excel"}
+            </button>
+            <button
+              type="button"
+              data-testid="control-exportar-pdf"
+              onClick={onExportPdf}
+              disabled={!onExportPdf || exportingPdf}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-sat-cyan/40 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FileDown size={12} />
+              {exportingPdf ? "Exportando..." : "Exportar a PDF"}
             </button>
           </div>
         </div>
