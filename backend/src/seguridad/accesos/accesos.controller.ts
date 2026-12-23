@@ -1,19 +1,20 @@
-import { Controller, Post, Get, Delete, Query, Body, Param, UseGuards, NotFoundException } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Delete,
+  Query,
+  Body,
+  Param,
+  UseGuards,
+  NotFoundException,
+} from '@nestjs/common';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { AccesosService } from './accesos.service';
-import {
-  SearchAccoSchema,
-  SearchAccesoDto,
-} from './dto/search-acceso.dto';
-import {
-  SaveAccoSchema,
-  SaveAccesoDto,
-} from './dto/save-acceso.dto';
-import {
-  AccesoRow,
-  PaginatedResponse,
-  MenuOption,
-} from './dto/accesos.types';
+import { SearchAccoSchema, SearchAccesoDto } from './dto/search-acceso.dto';
+import { SaveAccoSchema, SaveAccesoDto } from './dto/save-acceso.dto';
+import { AccesoRow, PaginatedResponse, MenuOption } from './dto/accesos.types';
+import { AccesoKeySchema } from './dto/acceso-key.dto';
 
 @Controller('seguridad/accesos')
 @UseGuards(JwtAuthGuard)
@@ -49,8 +50,12 @@ export class AccesosController {
   // ── Acceso por ID (@busc='3') ─────────────────────────
 
   @Get(':id')
-  async getById(@Param('id') id: string): Promise<{ data: AccesoRow }> {
-    const data = await this.accesosService.getById(id);
+  async getById(
+    @Param('id') id: string,
+    @Query('orden') orden?: string,
+  ): Promise<{ data: AccesoRow }> {
+    const key = AccesoKeySchema.parse({ id, orden });
+    const data = await this.accesosService.getById(key.id, key.orden);
     if (!data) throw new NotFoundException(`Acceso ${id} no encontrado`);
     return { data };
   }
@@ -58,7 +63,9 @@ export class AccesosController {
   // ── Guardar (@busc='1') ──────────────────────────────
 
   @Post()
-  async save(@Body() dto: SaveAccesoDto): Promise<{ data: { id_acceso: string } }> {
+  async save(
+    @Body() dto: SaveAccesoDto,
+  ): Promise<{ data: { id_acceso: string } }> {
     const parsed = SaveAccoSchema.parse(dto);
     const result = await this.accesosService.save(parsed);
     return { data: result };
@@ -67,8 +74,12 @@ export class AccesosController {
   // ── Eliminar (@busc='4') ─────────────────────────────
 
   @Delete(':id')
-  async delete(@Param('id') id: string): Promise<{ data: { id_acceso: string } }> {
-    const result = await this.accesosService.delete(id);
+  async delete(
+    @Param('id') id: string,
+    @Query('orden') orden?: string,
+  ): Promise<{ data: { id_acceso: string } }> {
+    const key = AccesoKeySchema.parse({ id, orden });
+    const result = await this.accesosService.delete(key.id, key.orden);
     return { data: result };
   }
 }

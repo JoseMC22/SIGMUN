@@ -7,13 +7,28 @@ import {
   SpMenuSubmoduleResult,
   MenuModuleResponse,
   MenuSubmenuResponse,
+  MenuGroupResponse,
 } from './dto/menu.dto';
 
 const MENU_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutos
-// El índice de claves de submenús vive 5 min más que las entradas que
-// indexa, para que siempre pueda invalidarlas antes de que caduquen.
-const MENU_INDEX_TTL_MS = MENU_CACHE_TTL_MS + 5 * 60 * 1000;
+const MENU_EPOCH_TTL_MS = 8 * 60 * 60 * 1000; // 8 horas
+const GLOBAL_MENU_EPOCH_KEY = 'menu:epoch:global';
+// sp_LogOut @busc=4 y @busc=8 filtran acc.orden = 'M', pero no devuelven la
+// columna: la PK de MAcceso es (id_acceso, orden) y el menú siempre es 'M'.
+const MENU_ORDEN = 'M';
 
+/** Clave estable de una fila de menú: la PK es (id_acceso, orden). */
+export function menuItemKey(id: string, orden: string): string {
+  return `${id}|${orden}`;
+}
+
+/**
+ * Cache del menú por usuario.
+ *
+ * Las claves incluyen una "época" (global + por usuario). Invalidar es
+ * simplemente rotar la época: las claves viejas quedan huérfanas y expiran
+ * solas por TTL, sin necesidad de enumerar claves (soporta Redis y memoria).
+ */
 @Injectable()
 export class MenuService {
   private readonly logger = new Logger(MenuService.name);
@@ -24,7 +39,8 @@ export class MenuService {
   ) {}
 
   async getModules(vlogin: string): Promise<MenuModuleResponse[]> {
-    const cacheKey = `menu:modules:${vlogin}`;
+    const scope = await this.cacheScope(vlogin);
+    const cacheKey = `menu:modules:${scope}:${vlogin}`;
 
     const cached = await this.cacheManager.get<MenuModuleResponse[]>(cacheKey);
     if (cached) return cached;
@@ -35,63 +51,30 @@ export class MenuService {
         { buscar: 4, parametro: vlogin },
       );
 
-      const records = result.recordset ?? [];
+      const records = this.uniqueItems(result.recordset ?? []);
       const modules = records.map((row) => ({
         id: row.id_acceso.trim(),
+        orden: row.orden?.trim() || MENU_ORDEN,
         title: row.nombre.trim(),
       }));
 
       await this.cacheManager.set(cacheKey, modules, MENU_CACHE_TTL_MS);
       return modules;
     } catch (error) {
-      this.logger.error(`Error al obtener módulos para ${vlogin}`, error);
+      this.logger.error('Error al obtener módulos del menú', error);
       throw error;
-    }
-  }
-
-  /** Clave de caché de submenús de un usuario para un módulo. */
-  private submenuCacheKey(vlogin: string, moduleId: string): string {
-    return `menu:submenus:${vlogin}:${moduleId}`;
-  }
-
-  /** Clave del índice que lista los submenús cacheados de un usuario. */
-  private submenuIndexKey(vlogin: string): string {
-    return `menu:submenu-keys:${vlogin}`;
-  }
-
-  /**
-   * Registra la clave de un submenú cacheado en el índice del usuario,
-   * para poder invalidarla en logout (cache-manager no soporta borrado
-   * por patrón). Best-effort: si falla, el TTL de 30 min caduca la
-   * entrada igual.
-   */
-  private async indexSubmenuCache(
-    vlogin: string,
-    moduleId: string,
-  ): Promise<void> {
-    try {
-      const indexKey = this.submenuIndexKey(vlogin);
-      const existing = [...((await this.cacheManager.get<string[]>(indexKey)) ?? [])];
-      if (!existing.includes(moduleId)) {
-        existing.push(moduleId);
-      }
-      // Se refresca el TTL del índice en cada escritura para que siempre
-      // sobreviva a las entradas de submenú que indexa.
-      await this.cacheManager.set(indexKey, existing, MENU_INDEX_TTL_MS);
-    } catch (error) {
-      this.logger.warn(
-        `No se pudo indexar la clave de submenú de ${vlogin}/${moduleId}: ${error}`,
-      );
     }
   }
 
   async getSubmenus(
     moduleId: string,
     vlogin: string,
-  ): Promise<MenuSubmenuResponse[]> {
-    const cacheKey = this.submenuCacheKey(vlogin, moduleId);
+    orden: string = MENU_ORDEN,
+  ): Promise<MenuGroupResponse[]> {
+    const scope = await this.cacheScope(vlogin);
+    const cacheKey = `menu:submenus:${scope}:${vlogin}:${menuItemKey(moduleId, orden)}`;
 
-    const cached = await this.cacheManager.get<MenuSubmenuResponse[]>(cacheKey);
+    const cached = await this.cacheManager.get<MenuGroupResponse[]>(cacheKey);
     if (cached) return cached;
 
     try {
@@ -100,21 +83,23 @@ export class MenuService {
         { buscar: 8, parametro: moduleId, password: vlogin },
       );
 
-      const records = result.recordset ?? [];
-      const submenus = records.map((row) => ({
-        id: row.id_acceso.trim(),
-        title: row.nombre.trim(),
-        path: row.doform2?.trim() ?? '',
-        icon: row.icono?.trim() ?? '',
-        form: row.formulario?.trim() ?? '',
-      }));
+      const records = this.uniqueItems(result.recordset ?? []);
+      const submenus = this.groupSubmenus(
+        records.map((row) => ({
+          id: row.id_acceso.trim(),
+          orden: row.orden?.trim() || MENU_ORDEN,
+          title: row.nombre.trim(),
+          path: row.doform2?.trim() ?? '',
+          icon: row.icono?.trim() ?? '',
+          form: row.formulario?.trim() ?? '',
+        })),
+      );
 
       await this.cacheManager.set(cacheKey, submenus, MENU_CACHE_TTL_MS);
-      await this.indexSubmenuCache(vlogin, moduleId);
       return submenus;
     } catch (error) {
       this.logger.error(
-        `Error al obtener submenús del módulo ${moduleId} para ${vlogin}`,
+        `Error al obtener submenús del módulo ${moduleId}`,
         error,
       );
       throw error;
@@ -122,7 +107,8 @@ export class MenuService {
   }
 
   async getAllAccessiblePaths(vlogin: string): Promise<string[]> {
-    const cacheKey = `menu:paths:${vlogin}`;
+    const scope = await this.cacheScope(vlogin);
+    const cacheKey = `menu:paths:${scope}:${vlogin}`;
 
     const cached = await this.cacheManager.get<string[]>(cacheKey);
     if (cached) return cached;
@@ -130,57 +116,151 @@ export class MenuService {
     try {
       const modules = await this.getModules(vlogin);
 
-      const results = await Promise.all(
-        modules.map((mod) => this.getSubmenus(mod.id, vlogin)),
+      const groups = await Promise.all(
+        modules.map((mod) => this.getSubmenus(mod.id, vlogin, mod.orden)),
       );
 
-      const paths = results
+      const paths = groups
         .flat()
-        .map((sub) => sub.path)
+        .flatMap((group) => [
+          group.path,
+          ...group.children.map((child) => child.path),
+        ])
         .filter(Boolean);
 
       await this.cacheManager.set(cacheKey, paths, MENU_CACHE_TTL_MS);
       return paths;
     } catch (error) {
-      this.logger.error(
-        `Error al obtener paths accesibles para ${vlogin}`,
-        error,
-      );
+      this.logger.error('Error al obtener paths accesibles del menú', error);
       throw error;
     }
   }
 
   /**
-   * Elimina todas las claves de caché de menú para un usuario (vlogin).
-   * Se ejecuta en el logout para que el próximo login recargue el menú
-   * desde la base de datos (con los cambios de los maestros de menús)
-   * sin necesidad de reiniciar el backend.
-   * Claves que se limpian:
-   * - menu:modules:${vlogin}
-   * - menu:submenus:${vlogin}:* (todos los módulos, vía índice)
-   * - menu:paths:${vlogin}
+   * Invalida el menú cacheado de un usuario rotando su época.
+   */
+  async invalidateUser(vlogin: string): Promise<void> {
+    if (!vlogin) return;
+    await this.resetEpoch(this.userEpochKey(vlogin));
+  }
+
+  /**
+   * Invalida el menú cacheado de varios usuarios.
+   */
+  async invalidateUsers(vlogins: string[]): Promise<void> {
+    const unique = [...new Set(vlogins.filter(Boolean))];
+    await Promise.all(unique.map((vlogin) => this.invalidateUser(vlogin)));
+  }
+
+  /**
+   * Invalida el menú de todos los usuarios (cambios en la definición
+   * de accesos/menús).
+   */
+  async invalidateAll(): Promise<void> {
+    await this.resetEpoch(GLOBAL_MENU_EPOCH_KEY);
+  }
+
+  /**
+   * Limpia el menú cacheado de un usuario en el logout.
+   * Se mantiene como alias de invalidateUser para los llamadores de AuthService.
    */
   async clearUserMenuCache(vlogin: string): Promise<void> {
+    await this.invalidateUser(vlogin);
+  }
+
+  /**
+   * Arma los dos niveles que cuelgan del módulo: grupos XX.YY.00 con sus
+   * pantallas XX.YY.ZZ. Si el SP no devuelve la fila del grupo pero sí sus
+   * hijos, se sintetiza un grupo para no perder pantallas.
+   */
+  private groupSubmenus(rows: MenuSubmenuResponse[]): MenuGroupResponse[] {
+    const groups = new Map<string, MenuGroupResponse>();
+    const leaves: MenuSubmenuResponse[] = [];
+
+    for (const row of rows) {
+      if (row.id.slice(-2) === '00') {
+        groups.set(row.id, { ...row, children: [] });
+      } else {
+        leaves.push(row);
+      }
+    }
+
+    for (const leaf of leaves) {
+      const groupId = `${leaf.id.slice(0, 5)}.00`;
+      let group = groups.get(groupId);
+      if (!group) {
+        group = {
+          id: groupId,
+          orden: leaf.orden,
+          title: groupId,
+          path: '',
+          icon: '',
+          form: '',
+          children: [],
+        };
+        groups.set(groupId, group);
+      }
+      group.children.push(leaf);
+    }
+
+    return [...groups.values()]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((group) => ({
+        ...group,
+        children: group.children.sort((a, b) => a.id.localeCompare(b.id)),
+      }));
+  }
+
+  private userEpochKey(vlogin: string): string {
+    return `menu:epoch:${vlogin}`;
+  }
+
+  /**
+   * Descarta filas repetidas usando la PK real (id_acceso, orden).
+   * El DISTINCT del SP deduplica solo por id_acceso, así que un mismo código
+   * con tipos distintos ('M' y 'O') tiene que sobrevivir como dos filas.
+   */
+  private uniqueItems<T extends { id_acceso: string; orden?: string }>(
+    rows: T[],
+  ): T[] {
+    const seen = new Set<string>();
+    return rows.filter((row) => {
+      const key = menuItemKey(
+        row.id_acceso.trim(),
+        row.orden?.trim() || MENU_ORDEN,
+      );
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  private createEpoch(): string {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  private async getOrCreateEpoch(key: string): Promise<string> {
+    const current = await this.cacheManager.get<string>(key);
+    if (current) return current;
+
+    const created = this.createEpoch();
+    await this.cacheManager.set(key, created, MENU_EPOCH_TTL_MS);
+    return created;
+  }
+
+  private async cacheScope(vlogin: string): Promise<string> {
+    const [globalEpoch, userEpoch] = await Promise.all([
+      this.getOrCreateEpoch(GLOBAL_MENU_EPOCH_KEY),
+      this.getOrCreateEpoch(this.userEpochKey(vlogin)),
+    ]);
+    return `${globalEpoch}:${userEpoch}`;
+  }
+
+  private async resetEpoch(key: string): Promise<void> {
     try {
-      // 1) Submenús: una clave por módulo; se borran vía el índice porque
-      //    cache-manager no soporta borrado por patrón.
-      const indexedModuleIds =
-        (await this.cacheManager.get<string[]>(this.submenuIndexKey(vlogin))) ??
-        [];
-      await Promise.all(
-        indexedModuleIds.map((moduleId) =>
-          this.cacheManager.del(this.submenuCacheKey(vlogin, moduleId)),
-        ),
-      );
-      await this.cacheManager.del(this.submenuIndexKey(vlogin));
-      // 2) Módulos y paths.
-      await this.cacheManager.del(`menu:modules:${vlogin}`);
-      await this.cacheManager.del(`menu:paths:${vlogin}`);
-      this.logger.log(
-        `Caché de menú limpiado para usuario: ${vlogin} (${indexedModuleIds.length} módulos con submenús)`,
-      );
-    } catch (error) {
-      this.logger.error(`Error al limpiar caché de menú para ${vlogin}`, error);
+      await this.cacheManager.set(key, this.createEpoch(), MENU_EPOCH_TTL_MS);
+    } catch {
+      this.logger.warn('No se pudo invalidar el caché de menú');
     }
   }
 }

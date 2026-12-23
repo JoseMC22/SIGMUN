@@ -39,7 +39,6 @@ export default function ReporteDeudaUsoModal({
   initialUso,
 }: Props) {
   const modalId = useModalStack(isOpen);
-  const topModal = isTopModal(modalId);
 
   // Filtros
   const [anios, setAnios] = useState<AnnoOption[]>([]);
@@ -80,13 +79,13 @@ export default function ReporteDeudaUsoModal({
 
   // Cerrar con Escape
   useEffect(() => {
-    if (!isOpen || !topModal) return;
+    if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && isTopModal(modalId)) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, topModal, onClose]);
+  }, [isOpen, modalId, onClose]);
 
   // Búsqueda
   const handleSearch = useCallback(

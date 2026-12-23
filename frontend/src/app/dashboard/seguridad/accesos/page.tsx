@@ -154,15 +154,15 @@ export default function AccesosPage() {
   // ── Edit modal ───────────────────────────────────────────
 
   const [editModalOpen, setEditModalOpen] = useState(false);
-  const [editAccesoId, setEditAccesoId] = useState<string | null>(null);
+  const [editAcceso, setEditAcceso] = useState<{ id: string; orden: string } | null>(null);
 
   // ── Delete confirm dialog ───────────────────────────────
 
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; nombre: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; orden: string; nombre: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const openDeleteDialog = (id: string, nombre: string) =>
-    setDeleteTarget({ id, nombre });
+  const openDeleteDialog = (row: AccesoRow) =>
+    setDeleteTarget({ id: row.id_acceso, orden: row.orden, nombre: row.nombre });
   const closeDeleteDialog = () => {
     if (deleting) return;
     setDeleteTarget(null);
@@ -171,7 +171,8 @@ export default function AccesosPage() {
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
-    const result = await deleteAccesoAction(deleteTarget.id);
+    // La PK es (id_acceso, orden): sin el orden se darían de baja ambas filas.
+    const result = await deleteAccesoAction(deleteTarget.id, deleteTarget.orden);
     setDeleting(false);
     setDeleteTarget(null);
     if (result.success) {
@@ -181,19 +182,19 @@ export default function AccesosPage() {
     }
   };
 
-  const openEditModal = (id: string) => {
-    setEditAccesoId(id);
+  const openEditModal = (row: AccesoRow) => {
+    setEditAcceso({ id: row.id_acceso, orden: row.orden });
     setEditModalOpen(true);
   };
 
   const openNewModal = () => {
-    setEditAccesoId(null);
+    setEditAcceso(null);
     setEditModalOpen(true);
   };
 
   const closeEditModal = () => {
     setEditModalOpen(false);
-    setEditAccesoId(null);
+    setEditAcceso(null);
   };
 
   const handleSaved = () => {
@@ -403,7 +404,7 @@ export default function AccesosPage() {
     <tbody className="divide-y divide-slate-100">
       {data.map((row, idx) => (
         <tr
-          key={row.id_acceso}
+          key={`${row.id_acceso}|${row.orden}`}
           className={`transition hover:bg-slate-50 ${
             idx % 2 === 0 ? "bg-white" : "bg-slate-50/40"
           }`}
@@ -433,7 +434,7 @@ export default function AccesosPage() {
             <div className="flex items-center justify-center gap-1">
               <button
                 type="button"
-                onClick={() => openEditModal(row.id_acceso)}
+                onClick={() => openEditModal(row)}
                 className="rounded p-1 text-slate-400 transition hover:bg-sat-cyan/10 hover:text-sat-cyan"
                 aria-label="Editar"
                 title="Editar acceso"
@@ -442,7 +443,7 @@ export default function AccesosPage() {
               </button>
               <button
                 type="button"
-                onClick={() => openDeleteDialog(row.id_acceso, row.nombre)}
+                onClick={() => openDeleteDialog(row)}
                 className="rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-500"
                 aria-label="Eliminar"
                 title="Eliminar acceso"
@@ -680,7 +681,8 @@ export default function AccesosPage() {
         isOpen={editModalOpen}
         onClose={closeEditModal}
         onSaved={handleSaved}
-        accesoId={editAccesoId}
+        accesoId={editAcceso?.id ?? null}
+        accesoOrden={editAcceso?.orden ?? null}
       />
 
       {/* Delete confirm dialog */}

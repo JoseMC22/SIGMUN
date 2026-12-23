@@ -22,6 +22,8 @@ import { getStoredUser } from "@/lib/api";
 import { checkSessionAction } from "@/actions/auth/auth";
 import { useModalStack, isTopModal } from "@/hooks/use-modal-topmost";
 import ViaBusquedaModal from "./via-busqueda-modal";
+import RusticoModal from "./rustico-modal";
+import InquilinoModal from "./inquilino-modal";
 
 // ─── Props ──────────────────────────────────────────────
 
@@ -501,6 +503,8 @@ export default function PrimeraInscripcionModal({
   const [combos, setCombos] = useState<PredioCombosData | null>(null);
   const [combosLoading, setCombosLoading] = useState(false);
   const [viaModalOpen, setViaModalOpen] = useState(false);
+  const [rusticoOpen, setRusticoOpen] = useState(false);
+  const [inquilinoOpen, setInquilinoOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: "error" | "success" | "info"; text: string } | null>(null);
   // Claves del predio (legado: Cod. Predio / Anexo-SubAnexo; vacías en alta 'N')
@@ -595,6 +599,9 @@ export default function PrimeraInscripcionModal({
             cmbEstadoConst: d.cmbEstadoConst,
             cmbCondicion: d.cmbCondicion,
             cmbCondicionpredio: d.cmbCondicionpredio,
+            cmbTipoAdqui: d.cmbTipoAdqui,
+            cmbMotivoReg: d.cmbMotivoReg,
+            cmbMotivoDec: d.cmbMotivoDec,
             cmbInterior: d.cmbInterior,
             cmbSituacionPredio: d.cmbSituacionPredio,
             txtNroCond: d.txtNroCond,
@@ -732,11 +739,8 @@ export default function PrimeraInscripcionModal({
       if (Number(f.cbAfectMesDesde) - Number(f.cbAfectMesHasta) > 0)
         return "El Ultimo Mes de Afectacion no puede ser menor al mes inicial";
     }
-    if (!f.cb_limpieza) return "Debe Seleccionar uso para Limpieza Publica";
-    if (!f.cb_barrido) return "Debe Seleccionar uso para Relleno Sanitario";
     if (!f.cb_parque && annoNum >= 2005)
       return "Debe Seleccionar uso para Parques y Jardines";
-    if (!f.cb_serenazgo) return "Debe Seleccionar uso para Serenazgo";
     return null;
   };
 
@@ -845,7 +849,11 @@ export default function PrimeraInscripcionModal({
       operador,
       estacion,
       hd_codigo: codigoContribuyente,
-      hd_idanexo: "", hd_anexo: "", hd_subanexo: "",
+      // En Mantenimiento (E) se envían las claves del predio actual (hidden
+      // inputs del legado); el alta (N) las ignora en el backend.
+      hd_idanexo: codPred || codPredProp || "",
+      hd_anexo: anexo || anexoProp || "",
+      hd_subanexo: subAnexo || subAnexoProp || "",
       hd_codigo2: "", hd_idanexo2: "", hd_anexo2: "", hd_subanexo2: "",
       cbtipopredio: f.cbtipopredio,
       txtCvia: f.txtCvia, txtVia: f.txtVia, txtCp: f.txtCp, txtSector: f.txtSector,
@@ -856,6 +864,7 @@ export default function PrimeraInscripcionModal({
       cmbUso: f.cmbUso, cmbTipPredio: f.cmbTipPredio, cmbEstadoConst: f.cmbEstadoConst,
       cmbCondicion: f.cmbCondicion, cmbCondicionpredio: f.cmbCondicionpredio,
       cmbInterior: f.cmbInterior, cmbSituacionPredio: f.cmbSituacionPredio,
+      cmbTipoAdqui: f.cmbTipoAdqui, cmbMotivoReg: f.cmbMotivoReg, cmbMotivoDec: f.cmbMotivoDec,
       txtNroCond: f.txtNroCond,
       txtAreaTerreno: f.txtAreaTerreno, txtAreaComun: f.txtAreaComun,
       txtPorcenPropiedad: f.txtPorcenPropiedad, txtPorcenConstruccion: f.txtPorcenConstruccion,
@@ -962,21 +971,21 @@ export default function PrimeraInscripcionModal({
   const cancelDoc = () => { setFDoc(emptyDoc); setDocsEditing(null); setSaveMessage(null); };
 
   // ── Rústicos / Inquilinos (legado: AgregarRustico / AgregarInquilino) ──
-  // Los popups rentas/rustico y rentas/inquilino aún no están migrados: se replica
-  // el aviso del legado cuando el predio no está guardado.
+  // El modal Rústico solo abre con predio registrado; en Mantenimiento las claves
+  // del predio pueden venir por props (estado local aún vacío al primer click).
   const abrirRusticos = () => {
-    if (!codPred) {
+    if (!(codPred || codPredProp)) {
       setSaveMessage({ type: "info", text: "Debe registrar el predio antes de ingresar caracteristicas de PR!" });
       return;
     }
-    setSaveMessage({ type: "info", text: "El módulo de Rústicos aún no está migrado." });
+    setRusticoOpen(true);
   };
   const abrirInquilinos = () => {
     if (!codPred) {
       setSaveMessage({ type: "info", text: "Debe registrar el predio antes de registrar inquilinos!" });
       return;
     }
-    setSaveMessage({ type: "info", text: "El módulo de Inquilinos aún no está migrado." });
+    setInquilinoOpen(true);
   };
 
   if (!isOpen) return null;
@@ -985,10 +994,9 @@ export default function PrimeraInscripcionModal({
     <div
       ref={rootRef}
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-fade-in p-4"
-      onKeyDown={(e) => { if (e.key === "Escape") { if (isTopModal(modalId) && !combosLoading && !saving) onClose(); } }}
       tabIndex={-1}
     >
-      <div className="relative flex max-h-[92vh] w-full max-w-[1200px] flex-col rounded-xl border border-slate-200 bg-white shadow-2xl">
+      <div className="relative flex h-[78vh] w-full max-w-[1200px] flex-col rounded-xl border border-slate-200 bg-white shadow-2xl">
         {/* ── Header ── */}
         <div className="flex items-center justify-between rounded-t-xl bg-gradient-to-r from-sat-navy via-[#1b2b4a] to-slate-800 px-4 py-2 shrink-0">
           <div className="flex items-center gap-2">
@@ -1036,15 +1044,7 @@ export default function PrimeraInscripcionModal({
                 <div className="font-mono text-slate-700">{annoSeleccionado}</div>
               </div>
             </div>
-            <div className="mt-1.5 grid grid-cols-7 gap-x-3 gap-y-1 text-[11px]">
-              <div>
-                <Lbl>Vía</Lbl>
-                <Inp value={f.txtVia} readOnly className="font-mono" placeholder="—" />
-              </div>
-              <div>
-                <Lbl>C. Via</Lbl>
-                <Inp value={f.txtCvia} readOnly className="font-mono" placeholder="—" />
-              </div>
+            <div className="mt-1.5 grid grid-cols-5 gap-x-3 gap-y-1 text-[11px]">
               <div>
                 <Lbl>Arancel</Lbl>
                 <Inp value={f.txtArancel} readOnly placeholder="0" />
@@ -1114,7 +1114,7 @@ export default function PrimeraInscripcionModal({
           </div>
 
           {/* Tab panels */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-2.5">
             {combosLoading && (
               <div className="flex items-center justify-center py-8">
                 <Loader2 size={18} className="animate-spin text-sat-cyan" />
@@ -1229,97 +1229,99 @@ export default function PrimeraInscripcionModal({
             {!combosLoading && activeTab === 1 && (
               <>
                 {/* Agrupacion de fieldsets segun predios_pu.phtml (tab Caracteristicas) */}
-                <div className="grid grid-cols-12 gap-4">
-                  {/* Columna 1 de 4: Descripcion */}
-                  <div className="col-span-4 space-y-3">
-                    <div className="max-w-[380px]">
-                      <FieldGroup title="Descripción">
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-                            <div><Lbl>Uso Predio:</Lbl><Sel value={f.cmbUso} onChange={(v) => setF({ ...f, cmbUso: v })} options={combos?.cmbUso ?? []} className="selectClass" /></div>
-                            <div><Lbl>Ubicacion Predio:</Lbl><Sel value={f.cmbTipPredio} onChange={(v) => setF({ ...f, cmbTipPredio: v })} options={combos?.cmbTipPredio ?? []} className="selectClass" /></div>
-                            <div><Lbl>Estado de construcción:</Lbl><Sel value={f.cmbEstadoConst} onChange={(v) => setF({ ...f, cmbEstadoConst: v })} options={combos?.cmbEstadoConst ?? []} className="selectClass" /></div>
-                            <div><Lbl>Condición de la propiedad:</Lbl><Sel value={f.cmbCondicion} onChange={(v) => setF({ ...f, cmbCondicion: v })} options={combos?.cmbCondicion ?? []} className="selectClass" /></div>
-                            <div><Lbl>Tipo de Adquisición:</Lbl><Sel value={f.cmbTipoAdqui} onChange={(v) => setF({ ...f, cmbTipoAdqui: v })} options={combos?.cmbTipoAdqui ?? []} className="selectClass" /></div>
-                            <div className="col-span-2">
-                              <div className="grid grid-cols-2 gap-2">
-                                <div><Lbl>Nro. Pisos:</Lbl><Inp value={f.txtNroPiso} readOnly className="bg-slate-50" /></div>
-                                <div><Lbl>Nro. Cond:</Lbl><Inp value={f.txtNroCond} readOnly={f.cmbCondicion !== "05"} onChange={(v) => setF({ ...f, txtNroCond: v.replace(/\D/g, "") })} inputMode="numeric" className={f.cmbCondicion !== "05" ? "bg-slate-50" : ""} /></div>
-                              </div>
-                            </div>
-                            <div><Lbl>Area de terreno (m2):</Lbl><NumInp value={f.txtAreaTerreno} onChange={(v) => setF({ ...f, txtAreaTerreno: v })} decimal /></div>
-                            <div><Lbl>Area Comun (m2):</Lbl><NumInp value={f.txtAreaComun} onChange={(v) => setF({ ...f, txtAreaComun: v })} decimal /></div>
-                            <div className="col-span-2"><div><Lbl>% Prop. Terreno:</Lbl><div className="flex items-end gap-1"><NumInp value={f.txtPorcenPropiedad} onChange={(v) => setF({ ...f, txtPorcenPropiedad: v })} decimal maxLength={6} /><span className="ml-1 text-slate-500">%</span></div></div></div>
-                            <div className="col-span-2"><div><Lbl>% Prop Construc:</Lbl><div className="flex items-end gap-1"><NumInp value={f.txtPorcenConstruccion} onChange={(v) => setF({ ...f, txtPorcenConstruccion: v })} decimal maxLength={6} /><span className="ml-1 text-slate-500">%</span></div></div></div>
-                            <div className="col-span-2"><div className="grid grid-cols-2 gap-2"><div><Lbl>Area Uso:</Lbl><NumInp value={f.txtAreaUso} onChange={(v) => setF({ ...f, txtAreaUso: v })} decimal /></div><div><Lbl>Frontis:</Lbl><Inp value={f.txtFrontis} onChange={(v) => setF({ ...f, txtFrontis: v })} maxLength={100} /></div></div></div>
-                            <div className="col-span-2"><div className="grid grid-cols-2 gap-2"><div><Lbl>Fondo:</Lbl><Inp value={f.txtFondo} onChange={(v) => setF({ ...f, txtFondo: v })} maxLength={100} /></div><div className="flex items-end"><Chk label="Predio Afecto" checked={f.chAfectoPred} onChange={(v) => setF({ ...f, chAfectoPred: v })} /></div></div></div>
-                          </div>
+                <div className="grid grid-cols-12 gap-3">
+                  {/* Descripción — 4 cols x 2 filas: ocupa el alto de ambas filas para que
+                      Condición Especial y Situación Predio suban a su derecha */}
+                  <div className="col-span-4 row-span-2">
+                    <FieldGroup title="Descripción">
+                      <div className="grid grid-cols-5 gap-x-3 gap-y-1">
+                        {/* Columna izquierda (más ancha): selects + áreas + Predio Afecto */}
+                        <div className="col-span-3 flex flex-col gap-y-1">
+                          <div><Lbl>Uso Predio:</Lbl><Sel value={f.cmbUso} onChange={(v) => setF({ ...f, cmbUso: v })} options={combos?.cmbUso ?? []} className="selectClass" /></div>
+                          <div><Lbl>Ubicacion Predio:</Lbl><Sel value={f.cmbTipPredio} onChange={(v) => setF({ ...f, cmbTipPredio: v })} options={combos?.cmbTipPredio ?? []} className="selectClass" /></div>
+                          <div><Lbl>Estado de construcción:</Lbl><Sel value={f.cmbEstadoConst} onChange={(v) => setF({ ...f, cmbEstadoConst: v })} options={combos?.cmbEstadoConst ?? []} className="selectClass" /></div>
+                          <div><Lbl>Condición de la propiedad:</Lbl><Sel value={f.cmbCondicion} onChange={(v) => setF({ ...f, cmbCondicion: v })} options={combos?.cmbCondicion ?? []} className="selectClass" /></div>
+                          <div><Lbl>Tipo de Adquisición:</Lbl><Sel value={f.cmbTipoAdqui} onChange={(v) => setF({ ...f, cmbTipoAdqui: v })} options={combos?.cmbTipoAdqui ?? []} className="selectClass" /></div>
+                          <div><Lbl>Area de terreno (m2):</Lbl><NumInp value={f.txtAreaTerreno} onChange={(v) => setF({ ...f, txtAreaTerreno: v })} decimal /></div>
+                          <div><Lbl>Area Comun (m2):</Lbl><NumInp value={f.txtAreaComun} onChange={(v) => setF({ ...f, txtAreaComun: v })} decimal /></div>
+                          <div className="flex items-end pt-0.5"><Chk label="Predio Afecto" checked={f.chAfectoPred} onChange={(v) => setF({ ...f, chAfectoPred: v })} /></div>
                         </div>
-                      </FieldGroup>
-                    </div>
-                  </div>
 
-                  {/* Columna 2 de 4: Datos compra y/o venta + Doc. sobre la construccion */}
-                  <div className="col-span-2 space-y-3">
-                    <div className="max-w-full">
-                      <FieldGroup title="Datos compra y/o venta">
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>F. Afectación:</Lbl><input type="date" value={f.txtFecAdqui} onChange={(e) => setF({ ...f, txtFecAdqui: e.target.value })} className={inputClass} /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>F. Adquisicion:</Lbl><input type="date" value={f.txtFecTrans} onChange={(e) => setF({ ...f, txtFecTrans: e.target.value })} className={inputClass} /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div className="flex items-end"><Chk label="Predio vendido" checked={f.chbVendido} onChange={(v) => setF({ ...f, chbVendido: v })} /></div></div>
+                        {/* Columna derecha (más angosta): inputs cortos, uno abajo del otro */}
+                        <div className="col-span-2 flex flex-col gap-y-1">
+                          <div><Lbl>Nro. Pisos:</Lbl><Inp value={f.txtNroPiso} readOnly className="bg-slate-50" /></div>
+                          <div><Lbl>Nro. Cond:</Lbl><Inp value={f.txtNroCond} readOnly={f.cmbCondicion !== "05"} onChange={(v) => setF({ ...f, txtNroCond: v.replace(/\D/g, "") })} inputMode="numeric" className={f.cmbCondicion !== "05" ? "bg-slate-50" : ""} /></div>
+                          <div><Lbl>% Prop. Terreno:</Lbl><NumInp value={f.txtPorcenPropiedad} onChange={(v) => setF({ ...f, txtPorcenPropiedad: v })} decimal maxLength={6} /></div>
+                          <div><Lbl>% Prop Construc:</Lbl><NumInp value={f.txtPorcenConstruccion} onChange={(v) => setF({ ...f, txtPorcenConstruccion: v })} decimal maxLength={6} /></div>
+                          <div><Lbl>Area Uso:</Lbl><NumInp value={f.txtAreaUso} onChange={(v) => setF({ ...f, txtAreaUso: v })} decimal /></div>
+                          <div><Lbl>Frontis:</Lbl><Inp value={f.txtFrontis} onChange={(v) => setF({ ...f, txtFrontis: v })} maxLength={100} /></div>
+                          <div><Lbl>Fondo:</Lbl><Inp value={f.txtFondo} onChange={(v) => setF({ ...f, txtFondo: v })} maxLength={100} /></div>
                         </div>
-                      </FieldGroup>
-                      <FieldGroup title="Doc. sobre la construcción">
-                        <div className="space-y-2">
-                          <Chk label="Licencia de construcción" checked={f.chbLicencia} onChange={(v) => setF({ ...f, chbLicencia: v })} />
-                          <Chk label="Conformidad de obra" checked={f.chbConformidad} onChange={(v) => setF({ ...f, chbConformidad: v })} />
-                          <Chk label="Declaración de fábrica" checked={f.chbDeclaracionFab} onChange={(v) => setF({ ...f, chbDeclaracionFab: v })} />
-                        </div>
-                      </FieldGroup>
-                    </div>
+                      </div>
+                    </FieldGroup>
                   </div>
-
-                  {/* Columna 3 de 4: Motivo + Servicios */}
-                  <div className="col-span-3 space-y-3">
-                    <div className="max-w-[250px]">
-                      <FieldGroup title="Motivo">
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Declaracion:</Lbl><Sel value={f.cmbMotivoDec} onChange={(v) => setF({ ...f, cmbMotivoDec: v })} options={combos?.cmbMotivoDec ?? []} className="selectClass" /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Registro:</Lbl><Sel value={f.cmbMotivoReg} onChange={(v) => setF({ ...f, cmbMotivoReg: v })} options={combos?.cmbMotivoReg ?? []} className="selectClass" /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Detalle:</Lbl><textarea value={f.txtObs} onChange={(e) => setF({ ...f, txtObs: e.target.value.toUpperCase() })} maxLength={400} className={`${inputClass} min-h-[60px] resize-y uppercase`} placeholder="Detalle" /></div></div>
-                        </div>
-                      </FieldGroup>
-                      <FieldGroup title="Servicios">
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-2"><div><Lbl>Sum. Agua:</Lbl><Inp value={f.txtAgua} onChange={(v) => setF({ ...f, txtAgua: v.toUpperCase() })} maxLength={60} /></div></div>
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-2"><div><Lbl>Sum. Luz:</Lbl><Inp value={f.txtLuz} onChange={(v) => setF({ ...f, txtLuz: v.toUpperCase() })} maxLength={60} /></div></div>
-                        </div>
-                      </FieldGroup>
-                    </div>
+                  {/* Datos compra y/o venta — 2 cols */}
+                  <div className="col-span-2">
+                    <FieldGroup title="Datos compra y/o venta">
+                      <div className="space-y-2">
+                        <div><Lbl>F. Afectación:</Lbl><input type="date" value={f.txtFecAdqui} onChange={(e) => setF({ ...f, txtFecAdqui: e.target.value })} className={inputClass} /></div>
+                        <div><Lbl>F. Adquisicion:</Lbl><input type="date" value={f.txtFecTrans} onChange={(e) => setF({ ...f, txtFecTrans: e.target.value })} className={inputClass} /></div>
+                        <div className="flex items-end"><Chk label="Predio vendido" checked={f.chbVendido} onChange={(v) => setF({ ...f, chbVendido: v })} /></div>
+                      </div>
+                    </FieldGroup>
                   </div>
-
-                  {/* Columna 4 de 4: Situación Predio + Condición Especial */}
-                  <div className="col-span-3 space-y-3">
-                    <div className="max-w-[250px]">
-                      <FieldGroup title="Situación Predio">
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Predio:</Lbl><Sel value={f.cmbSituacionPredio} onChange={(v) => setF({ ...f, cmbSituacionPredio: v })} options={combos?.cmbSituacionPredio ?? []} className="selectClass" /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Documento:</Lbl><Inp value={f.txtSituacionDocumento} onChange={(v) => setF({ ...f, txtSituacionDocumento: v.toUpperCase() })} maxLength={50} /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Nro Documento:</Lbl><Inp value={f.txtSituacionNroDoc} onChange={(v) => setF({ ...f, txtSituacionNroDoc: v.toUpperCase() })} maxLength={50} /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Fecha Doc:</Lbl><input type="date" value={f.txtSituacionFechDoc} onChange={(e) => setF({ ...f, txtSituacionFechDoc: e.target.value })} className={inputClass} /></div></div>
-                        </div>
-                      </FieldGroup>
-                      <FieldGroup title="Condición Especial">
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Condición:</Lbl><Sel value={f.cmbCondicionpredio} onChange={(v) => setF({ ...f, cmbCondicionpredio: v })} options={combos?.cmbCondicionpredio ?? []} className="selectClass" /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Refer. Documento:</Lbl><Inp value={f.txtDocEspecial} onChange={(v) => setF({ ...f, txtDocEspecial: v.toUpperCase() })} maxLength={50} /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Nro Documento:</Lbl><Inp value={f.txtNroDocEspecial} onChange={(v) => setF({ ...f, txtNroDocEspecial: v.toUpperCase() })} maxLength={50} /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Fecha Documento:</Lbl><input type="date" value={f.txtFechDocEspecial} onChange={(e) => setF({ ...f, txtFechDocEspecial: e.target.value })} className={inputClass} /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Fecha Inicial:</Lbl><input type="date" value={f.txtFechDocEspecialInicial} onChange={(e) => setF({ ...f, txtFechDocEspecialInicial: e.target.value })} className={inputClass} /></div></div>
-                          <div className="grid grid-cols-1 gap-y-2"><div><Lbl>Fecha Final:</Lbl><input type="date" value={f.txtFechDocEspecialFinal} onChange={(e) => setF({ ...f, txtFechDocEspecialFinal: e.target.value })} className={inputClass} /></div></div>
-                        </div>
-                      </FieldGroup>
-                    </div>
+                  {/* Situación Predio — 3 cols: 2 columnas x 2 filas (fila 1, lugar de Motivo) */}
+                  <div className="col-span-3">
+                    <FieldGroup title="Situación Predio">
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-1">
+                        <div><Lbl>Predio:</Lbl><Sel value={f.cmbSituacionPredio} onChange={(v) => setF({ ...f, cmbSituacionPredio: v })} options={combos?.cmbSituacionPredio ?? []} className="selectClass" /></div>
+                        <div><Lbl>Documento:</Lbl><Inp value={f.txtSituacionDocumento} onChange={(v) => setF({ ...f, txtSituacionDocumento: v.toUpperCase() })} maxLength={50} /></div>
+                        <div><Lbl>Nro Documento:</Lbl><Inp value={f.txtSituacionNroDoc} onChange={(v) => setF({ ...f, txtSituacionNroDoc: v.toUpperCase() })} maxLength={50} /></div>
+                        <div><Lbl>Fecha Doc:</Lbl><input type="date" value={f.txtSituacionFechDoc} onChange={(e) => setF({ ...f, txtSituacionFechDoc: e.target.value })} className={inputClass} /></div>
+                      </div>
+                    </FieldGroup>
+                  </div>
+                  {/* Doc. sobre la construcción — 2 cols */}
+                  <div className="col-span-2">
+                    <FieldGroup title="Doc. sobre la construcción">
+                      <div className="space-y-2">
+                        <Chk label="Licencia de construcción" checked={f.chbLicencia} onChange={(v) => setF({ ...f, chbLicencia: v })} />
+                        <Chk label="Conformidad de obra" checked={f.chbConformidad} onChange={(v) => setF({ ...f, chbConformidad: v })} />
+                        <Chk label="Declaración de fábrica" checked={f.chbDeclaracionFab} onChange={(v) => setF({ ...f, chbDeclaracionFab: v })} />
+                      </div>
+                    </FieldGroup>
+                  </div>
+                  {/* Servicios — 1 col */}
+                  <div className="col-span-1">
+                    <FieldGroup title="Servicios">
+                      <div className="space-y-2">
+                        <div><Lbl>Sum. Agua:</Lbl><Inp value={f.txtAgua} onChange={(v) => setF({ ...f, txtAgua: v.toUpperCase() })} maxLength={60} /></div>
+                        <div><Lbl>Sum. Luz:</Lbl><Inp value={f.txtLuz} onChange={(v) => setF({ ...f, txtLuz: v.toUpperCase() })} maxLength={60} /></div>
+                      </div>
+                    </FieldGroup>
+                  </div>
+                  {/* Motivo — 3 cols (fila 2, lugar de Condición Especial) */}
+                  <div className="col-span-3 col-start-5">
+                    <FieldGroup title="Motivo">
+                      <div className="space-y-2">
+                        <div><Lbl>Declaracion:</Lbl><Sel value={f.cmbMotivoDec} onChange={(v) => setF({ ...f, cmbMotivoDec: v })} options={combos?.cmbMotivoDec ?? []} className="selectClass" /></div>
+                        <div><Lbl>Registro:</Lbl><Sel value={f.cmbMotivoReg} onChange={(v) => setF({ ...f, cmbMotivoReg: v })} options={combos?.cmbMotivoReg ?? []} className="selectClass" /></div>
+                        <div><Lbl>Detalle:</Lbl><textarea value={f.txtObs} onChange={(e) => setF({ ...f, txtObs: e.target.value.toUpperCase() })} maxLength={400} className={`${inputClass} min-h-[60px] resize-y uppercase`} placeholder="Detalle" /></div>
+                      </div>
+                    </FieldGroup>
+                  </div>
+                  {/* Condición Especial — 5 cols (fila 2, extremo derecho) */}
+                  <div className="col-span-5 col-start-8">
+                    <FieldGroup title="Condición Especial">
+                      <div className="grid grid-cols-3 gap-x-2 gap-y-1">
+                        <div><Lbl>Condición:</Lbl><Sel value={f.cmbCondicionpredio} onChange={(v) => setF({ ...f, cmbCondicionpredio: v })} options={combos?.cmbCondicionpredio ?? []} className="selectClass" /></div>
+                        <div><Lbl>Refer. Documento:</Lbl><Inp value={f.txtDocEspecial} onChange={(v) => setF({ ...f, txtDocEspecial: v.toUpperCase() })} maxLength={50} /></div>
+                        <div><Lbl>Nro Documento:</Lbl><Inp value={f.txtNroDocEspecial} onChange={(v) => setF({ ...f, txtNroDocEspecial: v.toUpperCase() })} maxLength={50} /></div>
+                        <div><Lbl>Fecha Documento:</Lbl><input type="date" value={f.txtFechDocEspecial} onChange={(e) => setF({ ...f, txtFechDocEspecial: e.target.value })} className={inputClass} /></div>
+                        <div><Lbl>Fecha Inicial:</Lbl><input type="date" value={f.txtFechDocEspecialInicial} onChange={(e) => setF({ ...f, txtFechDocEspecialInicial: e.target.value })} className={inputClass} /></div>
+                        <div><Lbl>Fecha Final:</Lbl><input type="date" value={f.txtFechDocEspecialFinal} onChange={(e) => setF({ ...f, txtFechDocEspecialFinal: e.target.value })} className={inputClass} /></div>
+                      </div>
+                    </FieldGroup>
                   </div>
                 </div>
               </>
@@ -1336,7 +1338,7 @@ export default function PrimeraInscripcionModal({
                   <div><Lbl>Material</Lbl><Sel value={fPiso.iddepma} onChange={(v) => setFPiso({ ...fPiso, iddepma: v })} options={combos?.cb_material ?? []} /></div>
                   <div><Lbl>Estado</Lbl><Sel value={fPiso.iddepco} onChange={(v) => setFPiso({ ...fPiso, iddepco: v })} options={combos?.cb_estado ?? []} /></div>
                   <div className="col-span-2">
-                    <Lbl>7 tipos edificación (1-9)</Lbl>
+                    <Lbl>7 tipos edificación</Lbl>
                     <div className="grid grid-cols-7 gap-1">
                       {([
                         ["Muros", "esmuros"], ["Techos", "estecho"], ["Pisos", "acapiso"], ["Puertas", "acapuer"],
@@ -1375,9 +1377,9 @@ export default function PrimeraInscripcionModal({
                     <div><Lbl>Valor Unit. Deprec.</Lbl><Inp value={valorPiso.valorUnitDeprec} readOnly className="bg-slate-50" /></div>
                   </div>
                 )}
-                <div className="overflow-hidden rounded-lg border border-slate-200">
-                  <table className="w-full border-collapse text-[10px]">
-                    <thead className="bg-slate-100 text-slate-500 uppercase">
+                <div className="max-h-[240px] overflow-auto rounded-lg border border-slate-200">
+                  <table className="w-full border-collapse text-[10px] text-slate-700">
+                    <thead className="sticky top-0 z-10 bg-slate-100 text-slate-500 uppercase">
                       <tr>
                         {["Nivel", "Tipo", "Mes", "Año", "Cls", "Mat", "Con", "Muros", "Techos", "Pisos", "Puertas", "Revest.", "Baños", "Instal.", "Area Con.", "Area Com.", "UMed", "Referencia", ""].map((h) => (
                           <th key={h} className="px-1 py-1 text-center border-b border-slate-200">{h}</th>
@@ -1463,9 +1465,9 @@ export default function PrimeraInscripcionModal({
                   </button>
                   <button type="button" onClick={cancelInstal} className="rounded-md border border-slate-200 bg-white px-3 py-1 text-[10px] font-medium text-slate-600 transition hover:bg-slate-50">Cancelar</button>
                 </div>
-                <div className="overflow-hidden rounded-lg border border-slate-200">
-                  <table className="w-full border-collapse text-[10px]">
-                    <thead className="bg-slate-100 text-slate-500 uppercase">
+                <div className="max-h-[240px] overflow-auto rounded-lg border border-slate-200">
+                  <table className="w-full border-collapse text-[10px] text-slate-700">
+                    <thead className="sticky top-0 z-10 bg-slate-100 text-slate-500 uppercase">
                       <tr>
                         {["Inst.", "Descripción", "Mes", "Año", "Cls", "Mat", "Con", "Largo", "Ancho", "Alto", "Cant.", "U.Med", "Valor", "Referencia", ""].map((h) => (
                           <th key={h} className="px-1 py-1 text-center border-b border-slate-200">{h}</th>
@@ -1505,58 +1507,30 @@ export default function PrimeraInscripcionModal({
 
             {!combosLoading && activeTab === 4 && (
               <FieldGroup title="Arbitrios / Usos de Servicios">
-                <div className="grid grid-cols-4 gap-2">
-                  <Chk label="Afecto Arbitrios" checked={f.txtArbAfecto} onChange={(v) => setF({ ...f, txtArbAfecto: v })} />
-                  <div><Lbl>Mes Desde</Lbl><Sel value={f.cbAfectMesDesde} onChange={(v) => setF({ ...f, cbAfectMesDesde: v })} options={MESES.map((m) => ({ value: m, label: m }))} /></div>
-                  <div><Lbl>Mes Hasta</Lbl><Sel value={f.cbAfectMesHasta} onChange={(v) => setF({ ...f, cbAfectMesHasta: v })} options={MESES.map((m) => ({ value: m, label: m }))} /></div>
-                  <div><Lbl>Ubi. Paralela</Lbl><Inp value={f.txtUbiPar} onChange={(v) => setF({ ...f, txtUbiPar: v.toUpperCase() })} /></div>
-                  <div className="col-span-4"><Lbl>Observación Arbitrios</Lbl><Inp value={f.txtArbObs} onChange={(v) => setF({ ...f, txtArbObs: v.toUpperCase() })} maxLength={200} /></div>
-                </div>
-                <div className="grid grid-cols-4 gap-2 pt-1">
-                  <div><Lbl>Limpieza Pública</Lbl><Sel value={f.cb_limpieza} onChange={(v) => setF({ ...f, cb_limpieza: v })} options={combos?.cb_limpieza ?? []} /></div>
-                  <div><Lbl>Barrido / Relleno</Lbl><Sel value={f.cb_barrido} onChange={(v) => setF({ ...f, cb_barrido: v })} options={combos?.cb_barrido ?? []} /></div>
+                <div className="grid grid-cols-1 gap-2">
+                  <div><Lbl>Afecto Desde</Lbl><Sel value={f.cbAfectMesDesde} onChange={(v) => setF({ ...f, cbAfectMesDesde: v })} options={MESES.map((m) => ({ value: m, label: m }))} /></div>
+                  <div><Lbl>Afecto Hasta</Lbl><Sel value={f.cbAfectMesHasta} onChange={(v) => setF({ ...f, cbAfectMesHasta: v })} options={MESES.map((m) => ({ value: m, label: m }))} /></div>
                   <div><Lbl>Parques y Jardines</Lbl><Sel value={f.cb_parque} onChange={(v) => setF({ ...f, cb_parque: v })} options={combos?.cb_parque ?? []} /></div>
-                  <div><Lbl>Serenazgo</Lbl><Sel value={f.cb_serenazgo} onChange={(v) => setF({ ...f, cb_serenazgo: v })} options={combos?.cb_serenazgo ?? []} /></div>
+                  <div><Lbl>Observaciones</Lbl><textarea value={f.txtArbObs} onChange={(e) => setF({ ...f, txtArbObs: e.target.value.toUpperCase() })} maxLength={200} className={`${inputClass} min-h-[60px] resize-y uppercase`} /></div>
                 </div>
               </FieldGroup>
             )}
 
             {!combosLoading && activeTab === 5 && (
               <FieldGroup title="Documentos de Sustento">
-                <div className="text-[10px] text-slate-500 mb-1">
-                  Nota: el catálogo de documentos de sustento del legado no está migrado. Ingresá el <strong>Cód. Doc</strong> (id_doc del catálogo) + nombre + detalle; las filas sin código se omiten al guardar.
-                </div>
-                <div className="grid grid-cols-4 gap-2 mb-2 items-end">
-                  <div><Lbl>Cód. Doc</Lbl><NumInp value={fDoc.iddoc} onChange={(v) => setFDoc({ ...fDoc, iddoc: v })} /></div>
-                  <div><Lbl>Nro. Registro</Lbl><NumInp value={fDoc.idreg} readOnly className="bg-slate-50" /></div>
-                  <div><Lbl>Documento</Lbl><Inp value={fDoc.docnombre} onChange={(v) => setFDoc({ ...fDoc, docnombre: v.toUpperCase() })} /></div>
-                  <div><Lbl>Detalle</Lbl><Inp value={fDoc.docdetalle} onChange={(v) => setFDoc({ ...fDoc, docdetalle: v.toUpperCase() })} /></div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button type="button" onClick={addDoc} disabled={saving} className="inline-flex items-center gap-1 rounded-md bg-sat-cyan px-3 py-1 text-[10px] font-medium text-white transition hover:bg-cyan-600 disabled:bg-slate-300 disabled:cursor-not-allowed">
-                    {docsEditing !== null ? <Pencil size={11} /> : <Plus size={11} />}
-                    {docsEditing !== null ? "Actualizar Doc" : "Agregar Doc"}
-                  </button>
-                  <button type="button" onClick={cancelDoc} className="rounded-md border border-slate-200 bg-white px-3 py-1 text-[10px] font-medium text-slate-600 transition hover:bg-slate-50">Cancelar</button>
-                </div>
-                <div className="overflow-hidden rounded-lg border border-slate-200">
-                  <table className="w-full border-collapse text-[10px]">
-                    <thead className="bg-slate-100 text-slate-500 uppercase">
-                      <tr><th className="px-2 py-1 text-center border-b border-slate-200">Cód. Doc</th><th className="px-2 py-1 text-center border-b border-slate-200">Nro. Reg.</th><th className="px-2 py-1 text-left border-b border-slate-200">Documento</th><th className="px-2 py-1 text-left border-b border-slate-200">Detalle</th><th className="px-2 py-1 text-center border-b border-slate-200">Acciones</th></tr>
+                <div className="max-h-[240px] overflow-auto rounded-lg border border-slate-200">
+                  <table className="w-full border-collapse text-[10px] text-slate-700">
+                    <thead className="sticky top-0 z-10 bg-slate-100 text-slate-500 uppercase">
+                      <tr><th className="px-2 py-1 text-left border-b border-slate-200">Documento</th><th className="px-2 py-1 text-left border-b border-slate-200">Detalle</th></tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {docs.length === 0 && (
-                        <tr><td colSpan={5} className="px-2 py-4 text-center text-slate-400">Sin documentos registrados</td></tr>
+                        <tr><td colSpan={2} className="px-2 py-4 text-center text-slate-400">Sin documentos registrados</td></tr>
                       )}
                       {docs.map((p, i) => (
-                        <tr key={i} className="hover:bg-slate-50 cursor-pointer" onClick={() => { setFDoc(p); setDocsEditing(i); }}>
-                          <td className="px-2 py-1 text-center">{p.iddoc}</td>
-                          <td className="px-2 py-1 text-center">{p.idreg}</td>
+                        <tr key={i} className="hover:bg-slate-50">
                           <td className="px-2 py-1">{p.docnombre}</td>
                           <td className="px-2 py-1 truncate max-w-[200px]">{p.docdetalle}</td>
-                          <td className="px-2 py-1 text-center">
-                            <button type="button" onClick={(e) => { e.stopPropagation(); setDocs((prev) => prev.filter((_, j) => j !== i)); setSaveMessage({ type: "success", text: "Documento eliminado" }); }} className="text-red-500 hover:text-red-700"><Trash2 size={11} /></button>
-                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -1630,6 +1604,28 @@ export default function PrimeraInscripcionModal({
 
       {/* ── Búsqueda de vías ── */}
       <ViaBusquedaModal isOpen={viaModalOpen} onClose={() => setViaModalOpen(false)} onSelect={handleViaSelect} />
+
+      {/* ── Predio Rústico (autovalúo del terreno) ── */}
+      <RusticoModal
+        isOpen={rusticoOpen}
+        onClose={() => setRusticoOpen(false)}
+        codigo={codigoContribuyente}
+        anno={annoSeleccionado}
+        codPred={codPred || codPredProp || ""}
+        anexo={anexo || anexoProp || ""}
+        subAnexo={subAnexo || subAnexoProp || ""}
+      />
+
+      {/* ── Inquilinos (determinación inquilino del predio) ── */}
+      <InquilinoModal
+        isOpen={inquilinoOpen}
+        onClose={() => setInquilinoOpen(false)}
+        codigo={codigoContribuyente}
+        anno={annoSeleccionado}
+        codPred={codPred || codPredProp || ""}
+        anexo={anexo || anexoProp || ""}
+        subAnexo={subAnexo || subAnexoProp || ""}
+      />
     </div>
   );
 }

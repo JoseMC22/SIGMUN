@@ -8,11 +8,13 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import { fetchObjectPermissionsAction } from "./access-actions";
 
 const PERMISSIONS_STORAGE_KEY = "sigmun:lastIdAcceso";
+// Ruta relativa: passa por el rewrite de Next (/api → backend) para que la
+// cookie HttpOnly de sesión viaje en la conexión SSE.
+const ACCESS_EVENTS_URL = "/api/seguridad/object-access/events";
 
 export interface AccessContextValue {
   permissions: Map<string, boolean>;
@@ -20,6 +22,8 @@ export interface AccessContextValue {
   hasAccess: (idObjeto: string) => boolean;
   loadPermissions: (idAcceso: string) => Promise<void>;
   invalidatePermissions: () => void;
+  /** Se incrementa cuando el backend notifica un cambio de accesos. */
+  accessVersion: number;
 }
 
 const AccessContext = createContext<AccessContextValue | null>(null);
@@ -29,6 +33,7 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
     () => new Map(),
   );
   const [loading, setLoading] = useState(false);
+  const [accessVersion, setAccessVersion] = useState(0);
   const loadedRef = useRef(false);
 
   // ── Load permissions for a given id_acceso ──
@@ -64,9 +69,45 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
     try {
       const saved = sessionStorage.getItem(PERMISSIONS_STORAGE_KEY);
       if (saved) {
-        loadPermissions(saved);
+        queueMicrotask(() => {
+          void loadPermissions(saved);
+        });
       }
     } catch {}
+  }, [loadPermissions]);
+
+  // ── Live access changes (SSE) ──
+  // El backend publica cuando cambian los permisos de este usuario; el menú
+  // y los permisos se refrescan sin recargar la página.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof EventSource === "undefined") {
+      return;
+    }
+
+    const source = new EventSource(ACCESS_EVENTS_URL, {
+      withCredentials: true,
+    });
+
+    const handleInvalidated = () => {
+      setAccessVersion((version) => version + 1);
+      try {
+        const saved = sessionStorage.getItem(PERMISSIONS_STORAGE_KEY);
+        if (saved) {
+          void loadPermissions(saved);
+        } else {
+          setPermissions(new Map());
+        }
+      } catch {
+        setPermissions(new Map());
+      }
+    };
+
+    source.addEventListener("access:invalidated", handleInvalidated);
+
+    return () => {
+      source.removeEventListener("access:invalidated", handleInvalidated);
+      source.close();
+    };
   }, [loadPermissions]);
 
   const hasAccess = useCallback(
@@ -88,8 +129,16 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
       hasAccess,
       loadPermissions,
       invalidatePermissions,
+      accessVersion,
     }),
-    [permissions, loading, hasAccess, loadPermissions, invalidatePermissions],
+    [
+      permissions,
+      loading,
+      hasAccess,
+      loadPermissions,
+      invalidatePermissions,
+      accessVersion,
+    ],
   );
 
   return (

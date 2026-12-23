@@ -102,9 +102,12 @@ export async function fetchModulosAction(menuId: string) {
 
 // ── Acceso por ID ──────────────────────────────────────────
 
-export async function fetchAccesoAction(id: string) {
+export async function fetchAccesoAction(id: string, orden = '') {
   try {
-    const response = await authFetch(`/seguridad/accesos/${encodeURIComponent(id)}`);
+    const query = orden ? `?orden=${encodeURIComponent(orden)}` : '';
+    const response = await authFetch(
+      `/seguridad/accesos/${encodeURIComponent(id)}${query}`,
+    );
     if (!response.ok) return { success: false as const, error: `Error ${response.status}` };
     const result = await response.json();
     return { success: true as const, data: result.data as AccesoRow };
@@ -119,6 +122,8 @@ export interface SaveAccesoData {
   id_acceso: string;
   id_acceso_old?: string;
   orden: string;
+  /** Tipo original de la fila editada: la PK es (id_acceso, orden). */
+  orden_old?: string;
   menu?: string;
   pantalla?: string;
   nombre: string;
@@ -147,11 +152,15 @@ export async function saveAccesoAction(data: SaveAccesoData) {
 
 // ── Eliminar acceso (@busc='4') ───────────────────────────
 
-export async function deleteAccesoAction(id: string) {
+export async function deleteAccesoAction(id: string, orden = '') {
   try {
-    const response = await authFetch(`/seguridad/accesos/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
+    const query = orden ? `?orden=${encodeURIComponent(orden)}` : '';
+    const response = await authFetch(
+      `/seguridad/accesos/${encodeURIComponent(id)}${query}`,
+      {
+        method: 'DELETE',
+      },
+    );
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       return { success: false as const, error: errorData.message ?? `Error ${response.status}` };

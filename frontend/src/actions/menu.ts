@@ -17,21 +17,42 @@ async function authFetch(path: string, options?: RequestInit) {
   return fetch(`${API_BASE}${path}`, { ...options, headers });
 }
 
+export interface MenuModuleData {
+  id: string;
+  orden: string;
+  title: string;
+}
+
+export interface MenuSubmenuData {
+  id: string;
+  orden: string;
+  title: string;
+  path: string;
+  icon: string;
+  form: string;
+}
+
+/** Nivel 2 del menú (XX.YY.00) con sus pantallas del nivel 3 (XX.YY.ZZ). */
+export interface MenuGroupData extends MenuSubmenuData {
+  children: MenuSubmenuData[];
+}
+
 export async function fetchModulesAction() {
   const response = await authFetch('/menu/modules', { cache: 'no-store' });
   if (!response.ok) return [];
   const data = await response.json();
-  return data.modules as Array<{ id: string; title: string }>;
+  return data.modules as MenuModuleData[];
 }
 
-export async function fetchSubmenusAction(moduleId: string) {
+export async function fetchSubmenusAction(moduleId: string, orden = 'M') {
+  const query = orden ? `?orden=${encodeURIComponent(orden)}` : '';
   const response = await authFetch(
-    `/menu/modules/${encodeURIComponent(moduleId)}/submenus`,
+    `/menu/modules/${encodeURIComponent(moduleId)}/submenus${query}`,
     { cache: 'no-store' },
   );
   if (!response.ok) return [];
   const data = await response.json();
-  return data.submenus as Array<{ id: string; title: string; path: string; icon: string; form: string }>;
+  return data.groups as MenuGroupData[];
 }
 
 export async function fetchAllowedPathsAction() {

@@ -1,9 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
+import { MenuService } from '../../menu/menu.service';
 import { SearchUsuarioDto } from './dto/search-usuario.dto';
 import { UpdateUsuarioDto, CambiarClaveDto } from './dto/update-usuario.dto';
 import {
   SpUsuariosRow,
+  SpUsuariosTotal,
   SpAreaRow,
   SpPerfilRow,
   SpUsuarioDetalleRow,
@@ -44,9 +46,10 @@ export function calculatePaginationParams(
 
 @Injectable()
 export class UsuariosService {
-  private readonly logger = new Logger(UsuariosService.name);
-
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly menuService: MenuService,
+  ) {}
 
   async getLoginsByPerfil(id_perfil: string): Promise<string[]> {
     const result = await this.db.query<{ vlogin: string }>(
@@ -63,7 +66,7 @@ export class UsuariosService {
     const { inicio, final } = calculatePaginationParams(page, pageSize);
 
     // Total count — extract the first numeric value from whatever column the SP returns
-    const totalResult = await this.db.executeProcedure<any>(
+    const totalResult = await this.db.executeProcedure<SpUsuariosTotal>(
       '[Acceso].[sp_TblUsuarios]',
       {
         busc: 6,
@@ -76,11 +79,10 @@ export class UsuariosService {
       },
     );
     const totalRow = totalResult.recordset[0];
-    const total = totalRow ? (Object.values(totalRow)[0] as number) : 0;
-    this.logger.log(`Total usuarios: ${total}`);
+    const total = totalRow?.total ?? 0;
 
     // Rows
-    const rowsResult = await this.db.executeProcedure<any>(
+    const rowsResult = await this.db.executeProcedure<SpUsuariosRow>(
       '[Acceso].[sp_TblUsuarios]',
       {
         busc: 5,
@@ -95,9 +97,7 @@ export class UsuariosService {
       },
     );
 
-    this.logger.log(`Filas obtenidas: ${rowsResult.recordset.length}`);
-
-    const data = rowsResult.recordset.map((row: any) => ({
+    const data = rowsResult.recordset.map((row) => ({
       id: row.id_usuario ?? '',
       nombre: row.nombre ?? '',
       area: row.area ?? '',
@@ -190,6 +190,10 @@ export class UsuariosService {
   async updateUsuario(
     dto: UpdateUsuarioDto,
   ): Promise<{ success: boolean; message: string }> {
+    // Login anterior: si el usuario cambia de perfil o de vlogin, su menú
+    // cacheado también debe quedar invalidado.
+    const previous = await this.getUserDetail(dto.id_usuario).catch(() => null);
+
     await this.db.executeProcedure('[Acceso].[sp_TblUsuarios]', {
       busc: dto.busc ?? '2',
       id_usuario: dto.id_usuario,
@@ -207,6 +211,12 @@ export class UsuariosService {
       id_perfil: dto.id_perfil,
       nestado: dto.nestado,
     });
+
+    const logins = previous?.vlogin
+      ? [dto.vlogin, previous.vlogin]
+      : [dto.vlogin];
+    await this.menuService.invalidateUsers(logins);
+
     return { success: true, message: 'Usuario actualizado correctamente' };
   }
 

@@ -203,7 +203,7 @@ export class AsesoriaLegalService {
         s.cNroTramite AS cCodificacion,
         ISNULL(
           NULLIF(NULLIF(s.cCodigoContribuyente, s.cNroTramite), ''),
-          ISNULL(tb.ccodigo, '-')
+          ISNULL(tb.ccodigo, '-') 
         ) AS ccodigo,
         s.cObservacion AS cObservacionLegal,
         s.fFecSolicitud,
@@ -493,29 +493,29 @@ export class AsesoriaLegalService {
       WHERE s.iCodSolicitud = @iCodSolicitud
     `, { iCodSolicitud });
 
-    const solicitud = reqHeader.recordset[0];
-    if (!solicitud) {
-      throw new NotFoundException('Solicitud legal no encontrada');
-    }
+      const solicitud = reqHeader.recordset[0];
+      if (!solicitud) {
+        throw new NotFoundException('Solicitud legal no encontrada');
+      }
 
-    // 2. Obtener tributos asociados al trámite
-    let tributos: any[] = [];
-    if (solicitud.iCodTramite) {
-      try {
-        const resTrib = await this.db.queryWithParams<any>(`
+      // 2. Obtener tributos asociados al trámite
+      let tributos: any[] = [];
+      if (solicitud.iCodTramite) {
+        try {
+          const resTrib = await this.db.queryWithParams<any>(`
           SELECT cTipoTributo, nAnoDesde, nAnoHasta
           FROM db_pcm_gob_pe_std_bomberos.dbo.Tra_M_Tramite_Tributos WITH (NOLOCK)
           WHERE iCodTramite = @iCodTramite
           ORDER BY cTipoTributo ASC
         `, { iCodTramite: solicitud.iCodTramite });
-        tributos = resTrib.recordset || [];
-      } catch (e) {
-        this.logger.warn('No se pudieron obtener tributos para PDF:', e);
+          tributos = resTrib.recordset || [];
+        } catch (e) {
+          this.logger.warn('No se pudieron obtener tributos para PDF:', e);
+        }
       }
-    }
 
-    // 3. Obtener las oficinas y sus respuestas
-    const reqOficinas = await this.db.queryWithParams<any>(`
+      // 3. Obtener las oficinas y sus respuestas
+      const reqOficinas = await this.db.queryWithParams<any>(`
       SELECT 
         so.iCodSolicitudOficina,
         so.iCodOficina,
@@ -544,180 +544,180 @@ export class AsesoriaLegalService {
       ORDER BY so.iCodOficina ASC
     `, { iCodSolicitud });
 
-    const oficinas = reqOficinas.recordset || [];
-    const todasConformes = oficinas.length > 0 && oficinas.every((o: any) => o.nFlgEstadoOficina === 3);
+      const oficinas = reqOficinas.recordset || [];
+      const todasConformes = oficinas.length > 0 && oficinas.every((o: any) => o.nFlgEstadoOficina === 3);
 
-    return new Promise((resolve, reject) => {
-      try {
-        const doc = new PDFDocument({
-          size: 'A4',
-          margins: { top: 35, bottom: 45, left: 35, right: 35 },
-          bufferPages: true,
-          autoFirstPage: true,
-        });
+      return new Promise((resolve, reject) => {
+        try {
+          const doc = new PDFDocument({
+            size: 'A4',
+            margins: { top: 35, bottom: 45, left: 35, right: 35 },
+            bufferPages: true,
+            autoFirstPage: true,
+          });
 
-        const chunks: Buffer[] = [];
-        doc.on('data', (chunk: Buffer) => chunks.push(chunk));
-        doc.on('end', () => {
-          const buffer = Buffer.concat(chunks);
-          const cleanCod = String(solicitud.cNroTramite || solicitud.iCodSolicitud).replace(/[^a-zA-Z0-9_-]/g, '_');
-          const filename = `Informe_Consolidado_Legal_${cleanCod}.pdf`;
-          resolve({ buffer, filename });
-        });
-        doc.on('error', reject);
+          const chunks: Buffer[] = [];
+          doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+          doc.on('end', () => {
+            const buffer = Buffer.concat(chunks);
+            const cleanCod = String(solicitud.cNroTramite || solicitud.iCodSolicitud).replace(/[^a-zA-Z0-9_-]/g, '_');
+            const filename = `Informe_Consolidado_Legal_${cleanCod}.pdf`;
+            resolve({ buffer, filename });
+          });
+          doc.on('error', reject);
 
-        const leftMargin = 35;
-        const pageWidth = 525.28;
-        let currentY = 35;
+          const leftMargin = 35;
+          const pageWidth = 525.28;
+          let currentY = 35;
 
-        const formatFecha = (d: any) => {
-          if (!d) return '-';
-          const date = new Date(d);
-          if (isNaN(date.getTime())) return String(d);
-          return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`;
-        };
+          const formatFecha = (d: any) => {
+            if (!d) return '-';
+            const date = new Date(d);
+            if (isNaN(date.getTime())) return String(d);
+            return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`;
+          };
 
-        const formatFechaHora = (d: any) => {
-          if (!d) return '-';
-          const date = new Date(d);
-          if (isNaN(date.getTime())) return String(d);
-          return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-        };
+          const formatFechaHora = (d: any) => {
+            if (!d) return '-';
+            const date = new Date(d);
+            if (isNaN(date.getTime())) return String(d);
+            return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+          };
 
-        const ensureSpace = (neededHeight: number) => {
-          if (currentY + neededHeight > 760) {
-            doc.addPage();
-            currentY = 35;
+          const ensureSpace = (neededHeight: number) => {
+            if (currentY + neededHeight > 760) {
+              doc.addPage();
+              currentY = 35;
+            }
+          };
+
+          // Encabezado
+          doc.rect(leftMargin, currentY, pageWidth, 42).fill('#1E293B');
+          doc.fillColor('#FFFFFF').fontSize(12).font('Helvetica-Bold').text('MUNICIPALIDAD PROVINCIAL / SISTEMA SIGMUN', leftMargin + 10, currentY + 8, { width: pageWidth - 20, align: 'center' });
+          doc.fontSize(8.5).font('Helvetica').fillColor('#94A3B8').text('OFICINA DE ASESORÍA LEGAL — INFORME TÉCNICO CONSOLIDADO DE EXPEDIENTE', leftMargin + 10, currentY + 24, { width: pageWidth - 20, align: 'center' });
+          currentY += 48;
+
+          // Datos del expediente
+          doc.fontSize(9).font('Helvetica-Bold').fillColor('#1E293B').text('1. INFORMACIÓN GENERAL DEL EXPEDIENTE', leftMargin, currentY);
+          currentY += 13;
+
+          const boxH = 75;
+          doc.roundedRect(leftMargin, currentY, pageWidth, boxH, 3).strokeColor('#CBD5E1').lineWidth(0.8).stroke();
+
+          const col1 = leftMargin + 8;
+          const col2 = leftMargin + 180;
+          const col3 = leftMargin + 360;
+          let yInfo = currentY + 6;
+
+          doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('N° Expediente / Trámite:', col1, yInfo);
+          doc.fontSize(8.5).font('Helvetica-Bold').fillColor('#0F172A').text(solicitud.cNroTramite || '-', col1, yInfo + 10);
+
+          doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('Cód. Contribuyente:', col2, yInfo);
+          doc.fontSize(8.5).font('Helvetica-Bold').fillColor('#0284C7').text(solicitud.cCodigoContribuyente || '-', col2, yInfo + 10);
+
+          doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('Fecha de Solicitud Legal:', col3, yInfo);
+          doc.fontSize(8).font('Helvetica').fillColor('#334155').text(formatFechaHora(solicitud.fFecSolicitud), col3, yInfo + 10);
+
+          yInfo += 24;
+          doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('Contribuyente / Remitente:', col1, yInfo);
+          doc.fontSize(8).font('Helvetica').fillColor('#1E293B').text(`${solicitud.cNombreRemitente || '-'} ${solicitud.cDocRemitente ? `(${solicitud.cDocRemitente})` : ''}`, col1, yInfo + 10, { width: 340 });
+
+          doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('Períodos / Años Solicitados:', col3, yInfo);
+          const aniosTexto = tributos.length > 0
+            ? tributos.map(t => `${t.cTipoTributo}: ${t.nAnoDesde}-${t.nAnoHasta ?? 'Act'}`).join(' | ')
+            : `${solicitud.AnoDesde || solicitud.fFecDesde || '-'} a ${solicitud.AnoHasta || solicitud.fFecHasta || '-'}`;
+          doc.fontSize(8).font('Helvetica-Bold').fillColor('#B45309').text(aniosTexto, col3, yInfo + 10, { width: 155 });
+
+          yInfo += 24;
+          doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('Asunto del Trámite:', col1, yInfo);
+          doc.fontSize(7.5).font('Helvetica').fillColor('#475569').text(solicitud.cAsunto || '-', col1, yInfo + 9, { width: pageWidth - 20, height: 16 });
+
+          currentY += boxH + 10;
+
+          // Pronunciamiento de Oficinas
+          doc.fontSize(9).font('Helvetica-Bold').fillColor('#1E293B').text('2. PRONUNCIAMIENTOS E INFORMES DE ÁREAS TÉCNICAS', leftMargin, currentY);
+          currentY += 13;
+
+          for (const ofi of oficinas) {
+            ensureSpace(90);
+            const isConforme = ofi.nFlgEstadoOficina === 3;
+            const isObservado = ofi.nFlgEstadoOficina === 4;
+            const isRespondido = ofi.iCodRespuesta || ofi.nFlgEstadoOficina === 2;
+
+            let badgeColor = '#64748B';
+            let badgeText = 'PENDIENTE DE RESPUESTA';
+            if (isConforme) { badgeColor = '#16A34A'; badgeText = 'VISTO BUENO / CONFORME'; }
+            else if (isObservado) { badgeColor = '#D97706'; badgeText = 'OBSERVADO POR LEGAL'; }
+            else if (isRespondido) { badgeColor = '#0284C7'; badgeText = 'RESPUESTA EMITIDA'; }
+
+            doc.rect(leftMargin, currentY, pageWidth, 18).fill('#F8FAFC');
+            doc.strokeColor('#E2E8F0').lineWidth(0.8).rect(leftMargin, currentY, pageWidth, 18).stroke();
+            doc.fontSize(8).font('Helvetica-Bold').fillColor('#1E293B').text(ofi.cNombreOficina.toUpperCase(), leftMargin + 8, currentY + 5);
+            doc.fontSize(7.5).font('Helvetica-Bold').fillColor(badgeColor).text(badgeText, leftMargin + pageWidth - 160, currentY + 5, { width: 152, align: 'right' });
+            currentY += 18;
+
+            const detalleY = currentY;
+            doc.rect(leftMargin, detalleY, pageWidth, 60).fill('#FFFFFF');
+            doc.strokeColor('#E2E8F0').lineWidth(0.8).rect(leftMargin, detalleY, pageWidth, 60).stroke();
+
+            doc.fontSize(7).font('Helvetica-Bold').fillColor('#64748B').text('Requerimiento formulado:', leftMargin + 8, detalleY + 4);
+            doc.fontSize(7.5).font('Helvetica').fillColor('#334155').text(ofi.cDetalleSolicitud || 'Sin requerimiento específico.', leftMargin + 8, detalleY + 12, { width: pageWidth - 16, height: 16 });
+
+            doc.fontSize(7).font('Helvetica-Bold').fillColor('#0284C7').text(`Respuesta técnica de ${ofi.cNombreOficina} (${formatFechaHora(ofi.fFecRespuesta)}):`, leftMargin + 8, detalleY + 28);
+            doc.fontSize(7.5).font('Helvetica').fillColor('#0F172A').text(ofi.cRespuesta || 'No se ha registrado informe técnico para esta área.', leftMargin + 8, detalleY + 36, { width: pageWidth - 16, height: 20 });
+
+            currentY += 66;
           }
-        };
 
-        // Encabezado
-        doc.rect(leftMargin, currentY, pageWidth, 42).fill('#1E293B');
-        doc.fillColor('#FFFFFF').fontSize(12).font('Helvetica-Bold').text('MUNICIPALIDAD PROVINCIAL / SISTEMA SIGMUN', leftMargin + 10, currentY + 8, { width: pageWidth - 20, align: 'center' });
-        doc.fontSize(8.5).font('Helvetica').fillColor('#94A3B8').text('OFICINA DE ASESORÍA LEGAL — INFORME TÉCNICO CONSOLIDADO DE EXPEDIENTE', leftMargin + 10, currentY + 24, { width: pageWidth - 20, align: 'center' });
-        currentY += 48;
+          // Conclusión Jurídica
+          ensureSpace(100);
+          currentY += 4;
+          doc.fontSize(9).font('Helvetica-Bold').fillColor('#1E293B').text('3. DILIGENCIA Y CONFORMIDAD DE ASESORÍA LEGAL', leftMargin, currentY);
+          currentY += 13;
 
-        // Datos del expediente
-        doc.fontSize(9).font('Helvetica-Bold').fillColor('#1E293B').text('1. INFORMACIÓN GENERAL DEL EXPEDIENTE', leftMargin, currentY);
-        currentY += 13;
+          const conclusionText = todasConformes
+            ? 'CONFORMIDAD TOTAL ALCANZADA: Las áreas técnicas requeridas han remitido sus respectivos pronunciamientos con Visto Bueno favorable de Asesoría Legal. El presente expediente se consolida para la prosecución del trámite y emisión de la resolución correspondiente.'
+            : 'EN PROCESO DE EVALUACIÓN / ATENCIÓN: El expediente cuenta con áreas técnicas pendientes de respuesta o con observaciones pendientes de subsanación. El presente documento certifica el estado situacional a la fecha de emisión.';
 
-        const boxH = 75;
-        doc.roundedRect(leftMargin, currentY, pageWidth, boxH, 3).strokeColor('#CBD5E1').lineWidth(0.8).stroke();
+          doc.roundedRect(leftMargin, currentY, pageWidth, 34, 3).fillAndStroke(todasConformes ? '#F0FDF4' : '#FFFBEB', todasConformes ? '#86EFAC' : '#FCD34D');
+          doc.font('Helvetica').fontSize(7.5).fillColor(todasConformes ? '#166534' : '#92400E').text(conclusionText, leftMargin + 8, currentY + 5, { width: pageWidth - 16 });
+          currentY += 45;
 
-        const col1 = leftMargin + 8;
-        const col2 = leftMargin + 180;
-        const col3 = leftMargin + 360;
-        let yInfo = currentY + 6;
+          // Firmas
+          ensureSpace(65);
+          const firmaY = currentY + 24;
+          const fWidth = 170;
+          const f1X = leftMargin + 40;
+          const f2X = leftMargin + pageWidth - fWidth - 40;
 
-        doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('N° Expediente / Trámite:', col1, yInfo);
-        doc.fontSize(8.5).font('Helvetica-Bold').fillColor('#0F172A').text(solicitud.cNroTramite || '-', col1, yInfo + 10);
+          doc.strokeColor('#94A3B8').lineWidth(0.8).moveTo(f1X, firmaY).lineTo(f1X + fWidth, firmaY).stroke();
+          doc.strokeColor('#94A3B8').lineWidth(0.8).moveTo(f2X, firmaY).lineTo(f2X + fWidth, firmaY).stroke();
 
-        doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('Cód. Contribuyente:', col2, yInfo);
-        doc.fontSize(8.5).font('Helvetica-Bold').fillColor('#0284C7').text(solicitud.cCodigoContribuyente || '-', col2, yInfo + 10);
+          doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#475569').text('ABOGADO(A) INFORMANTE', f1X, firmaY + 3, { width: fWidth, align: 'center' });
+          doc.font('Helvetica').fontSize(7).fillColor('#64748B').text('Oficina de Asesoría Legal', f1X, firmaY + 12, { width: fWidth, align: 'center' });
 
-        doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('Fecha de Solicitud Legal:', col3, yInfo);
-        doc.fontSize(8).font('Helvetica').fillColor('#334155').text(formatFechaHora(solicitud.fFecSolicitud), col3, yInfo + 10);
+          doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#475569').text('DIRECTOR(A) DE ASESORÍA LEGAL', f2X, firmaY + 3, { width: fWidth, align: 'center' });
+          doc.font('Helvetica').fontSize(7).fillColor('#64748B').text('Visto Bueno y Conformidad', f2X, firmaY + 12, { width: fWidth, align: 'center' });
 
-        yInfo += 24;
-        doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('Contribuyente / Remitente:', col1, yInfo);
-        doc.fontSize(8).font('Helvetica').fillColor('#1E293B').text(`${solicitud.cNombreRemitente || '-'} ${solicitud.cDocRemitente ? `(${solicitud.cDocRemitente})` : ''}`, col1, yInfo + 10, { width: 340 });
+          // Pie de página en todas las hojas
+          const pages = doc.bufferedPageRange();
+          for (let i = 0; i < pages.count; i++) {
+            doc.switchToPage(i);
+            doc.strokeColor('#E2E8F0').lineWidth(0.5).moveTo(leftMargin, 795).lineTo(leftMargin + pageWidth, 795).stroke();
+            doc.font('Helvetica').fontSize(7).fillColor('#94A3B8').text(
+              `Página ${i + 1} de ${pages.count} — Expediente N° ${solicitud.cNroTramite || '-'} — SIGMUN Asesoría Legal`,
+              leftMargin,
+              802,
+              { align: 'center', width: pageWidth }
+            );
+          }
 
-        doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('Períodos / Años Solicitados:', col3, yInfo);
-        const aniosTexto = tributos.length > 0 
-          ? tributos.map(t => `${t.cTipoTributo}: ${t.nAnoDesde}-${t.nAnoHasta ?? 'Act'}`).join(' | ')
-          : `${solicitud.AnoDesde || solicitud.fFecDesde || '-'} a ${solicitud.AnoHasta || solicitud.fFecHasta || '-'}`;
-        doc.fontSize(8).font('Helvetica-Bold').fillColor('#B45309').text(aniosTexto, col3, yInfo + 10, { width: 155 });
-
-        yInfo += 24;
-        doc.fontSize(7.5).font('Helvetica-Bold').fillColor('#475569').text('Asunto del Trámite:', col1, yInfo);
-        doc.fontSize(7.5).font('Helvetica').fillColor('#475569').text(solicitud.cAsunto || '-', col1, yInfo + 9, { width: pageWidth - 20, height: 16 });
-
-        currentY += boxH + 10;
-
-        // Pronunciamiento de Oficinas
-        doc.fontSize(9).font('Helvetica-Bold').fillColor('#1E293B').text('2. PRONUNCIAMIENTOS E INFORMES DE ÁREAS TÉCNICAS', leftMargin, currentY);
-        currentY += 13;
-
-        for (const ofi of oficinas) {
-          ensureSpace(90);
-          const isConforme = ofi.nFlgEstadoOficina === 3;
-          const isObservado = ofi.nFlgEstadoOficina === 4;
-          const isRespondido = ofi.iCodRespuesta || ofi.nFlgEstadoOficina === 2;
-
-          let badgeColor = '#64748B';
-          let badgeText = 'PENDIENTE DE RESPUESTA';
-          if (isConforme) { badgeColor = '#16A34A'; badgeText = 'VISTO BUENO / CONFORME'; }
-          else if (isObservado) { badgeColor = '#D97706'; badgeText = 'OBSERVADO POR LEGAL'; }
-          else if (isRespondido) { badgeColor = '#0284C7'; badgeText = 'RESPUESTA EMITIDA'; }
-
-          doc.rect(leftMargin, currentY, pageWidth, 18).fill('#F8FAFC');
-          doc.strokeColor('#E2E8F0').lineWidth(0.8).rect(leftMargin, currentY, pageWidth, 18).stroke();
-          doc.fontSize(8).font('Helvetica-Bold').fillColor('#1E293B').text(ofi.cNombreOficina.toUpperCase(), leftMargin + 8, currentY + 5);
-          doc.fontSize(7.5).font('Helvetica-Bold').fillColor(badgeColor).text(badgeText, leftMargin + pageWidth - 160, currentY + 5, { width: 152, align: 'right' });
-          currentY += 18;
-
-          const detalleY = currentY;
-          doc.rect(leftMargin, detalleY, pageWidth, 60).fill('#FFFFFF');
-          doc.strokeColor('#E2E8F0').lineWidth(0.8).rect(leftMargin, detalleY, pageWidth, 60).stroke();
-
-          doc.fontSize(7).font('Helvetica-Bold').fillColor('#64748B').text('Requerimiento formulado:', leftMargin + 8, detalleY + 4);
-          doc.fontSize(7.5).font('Helvetica').fillColor('#334155').text(ofi.cDetalleSolicitud || 'Sin requerimiento específico.', leftMargin + 8, detalleY + 12, { width: pageWidth - 16, height: 16 });
-
-          doc.fontSize(7).font('Helvetica-Bold').fillColor('#0284C7').text(`Respuesta técnica de ${ofi.cNombreOficina} (${formatFechaHora(ofi.fFecRespuesta)}):`, leftMargin + 8, detalleY + 28);
-          doc.fontSize(7.5).font('Helvetica').fillColor('#0F172A').text(ofi.cRespuesta || 'No se ha registrado informe técnico para esta área.', leftMargin + 8, detalleY + 36, { width: pageWidth - 16, height: 20 });
-
-          currentY += 66;
+          doc.end();
+        } catch (err) {
+          this.logger.error(`Error generando PDF en doc callback:`, err);
+          reject(err);
         }
-
-        // Conclusión Jurídica
-        ensureSpace(100);
-        currentY += 4;
-        doc.fontSize(9).font('Helvetica-Bold').fillColor('#1E293B').text('3. DILIGENCIA Y CONFORMIDAD DE ASESORÍA LEGAL', leftMargin, currentY);
-        currentY += 13;
-
-        const conclusionText = todasConformes
-          ? 'CONFORMIDAD TOTAL ALCANZADA: Las áreas técnicas requeridas han remitido sus respectivos pronunciamientos con Visto Bueno favorable de Asesoría Legal. El presente expediente se consolida para la prosecución del trámite y emisión de la resolución correspondiente.'
-          : 'EN PROCESO DE EVALUACIÓN / ATENCIÓN: El expediente cuenta con áreas técnicas pendientes de respuesta o con observaciones pendientes de subsanación. El presente documento certifica el estado situacional a la fecha de emisión.';
-
-        doc.roundedRect(leftMargin, currentY, pageWidth, 34, 3).fillAndStroke(todasConformes ? '#F0FDF4' : '#FFFBEB', todasConformes ? '#86EFAC' : '#FCD34D');
-        doc.font('Helvetica').fontSize(7.5).fillColor(todasConformes ? '#166534' : '#92400E').text(conclusionText, leftMargin + 8, currentY + 5, { width: pageWidth - 16 });
-        currentY += 45;
-
-        // Firmas
-        ensureSpace(65);
-        const firmaY = currentY + 24;
-        const fWidth = 170;
-        const f1X = leftMargin + 40;
-        const f2X = leftMargin + pageWidth - fWidth - 40;
-
-        doc.strokeColor('#94A3B8').lineWidth(0.8).moveTo(f1X, firmaY).lineTo(f1X + fWidth, firmaY).stroke();
-        doc.strokeColor('#94A3B8').lineWidth(0.8).moveTo(f2X, firmaY).lineTo(f2X + fWidth, firmaY).stroke();
-
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#475569').text('ABOGADO(A) INFORMANTE', f1X, firmaY + 3, { width: fWidth, align: 'center' });
-        doc.font('Helvetica').fontSize(7).fillColor('#64748B').text('Oficina de Asesoría Legal', f1X, firmaY + 12, { width: fWidth, align: 'center' });
-
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#475569').text('DIRECTOR(A) DE ASESORÍA LEGAL', f2X, firmaY + 3, { width: fWidth, align: 'center' });
-        doc.font('Helvetica').fontSize(7).fillColor('#64748B').text('Visto Bueno y Conformidad', f2X, firmaY + 12, { width: fWidth, align: 'center' });
-
-        // Pie de página en todas las hojas
-        const pages = doc.bufferedPageRange();
-        for (let i = 0; i < pages.count; i++) {
-          doc.switchToPage(i);
-          doc.strokeColor('#E2E8F0').lineWidth(0.5).moveTo(leftMargin, 795).lineTo(leftMargin + pageWidth, 795).stroke();
-          doc.font('Helvetica').fontSize(7).fillColor('#94A3B8').text(
-            `Página ${i + 1} de ${pages.count} — Expediente N° ${solicitud.cNroTramite || '-'} — SIGMUN Asesoría Legal`,
-            leftMargin,
-            802,
-            { align: 'center', width: pageWidth }
-          );
-        }
-
-        doc.end();
-      } catch (err) {
-        this.logger.error(`Error generando PDF en doc callback:`, err);
-        reject(err);
-      }
-    });
+      });
     } catch (error) {
       this.logger.error(`Error general al generar PDF consolidado ${iCodSolicitud}:`, error);
       throw error;

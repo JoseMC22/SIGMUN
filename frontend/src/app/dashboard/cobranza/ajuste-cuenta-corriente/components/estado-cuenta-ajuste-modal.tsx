@@ -116,9 +116,6 @@ const ACTION_BUTTONS: {
   { label: "Generar Liquidación", primary: true },
   { label: "Fraccionar" },
   { label: "Ver Fraccionamiento" },
-  { label: "Mostrar Benef. Fracc." },
-  { label: "Pasar a Coactivo" },
-  { label: "Quitar Coactivo" },
   { label: "Generar Deuda" },
 ];
 
@@ -600,7 +597,6 @@ export default function EstadoCuentaAjusteModal({
         setLastCriterio(criterio);
       } else {
         setDeudaError(result.error);
-        setRows([]);
       }
     } finally {
       if (queryId === queryIdRef.current) setLoadingDeuda(false);
@@ -812,9 +808,9 @@ export default function EstadoCuentaAjusteModal({
     >
       <div className="relative w-full max-w-275 rounded-xl border border-slate-200 bg-white shadow-2xl">
         {/* ── Header ── */}
-        <div className="sticky top-0 z-10 flex items-center justify-between rounded-t-xl bg-linear-to-r from-emerald-700 via-emerald-800 to-slate-800 px-4 py-2.5">
+        <div className="sticky top-0 z-10 flex items-center justify-between rounded-t-xl bg-linear-to-r from-sat-navy via-[#1b2b4a] to-slate-800 px-4 py-2.5">
           <div className="flex items-center gap-2">
-            <div className="h-3.5 w-0.5 rounded-full bg-emerald-300" />
+            <div className="h-3.5 w-0.5 rounded-full bg-sat-cyan" />
             <h2 className="font-outfit text-sm font-bold tracking-tight text-white">
               Estado de Cuenta
             </h2>
@@ -1068,11 +1064,8 @@ export default function EstadoCuentaAjusteModal({
                 la cabecera de la tabla + una cabecera de grupo + 5
                 registros, y el resto se navega con scroll interno. En DJ se
                 */}
-            {deudaError ? (
-              <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700">
-                {deudaError}
-              </div>
-            ) : (
+            {/* The error banner renders BELOW the table so a failed action
+                never wipes the loaded rows. */}
             <div className="overflow-auto rounded border border-slate-200 bg-white h-[184px] mb-[18px]">
               <table className="w-full border-separate border-spacing-0 text-[10px]">
                 <thead>
@@ -1158,6 +1151,14 @@ export default function EstadoCuentaAjusteModal({
                 </tbody>
               </table>
             </div>
+
+            {deudaError && (
+              <div
+                role="alert"
+                className="mb-2 rounded border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700"
+              >
+                {deudaError}
+              </div>
             )}
 
             {/* Summary inputs + action buttons under grid */}

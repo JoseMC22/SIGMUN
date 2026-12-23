@@ -1,8 +1,9 @@
+import { z } from 'zod';
 import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { ModelosService } from './modelos.service';
 import { SearchModeloSchema, SearchModeloDto } from './dto/search-modelo.dto';
-import { SaveModeloDto } from './dto/save-modelo.dto';
+import { SaveModeloSchema, SaveModeloDto } from './dto/save-modelo.dto';
 import {
   ModeloRow,
   ModeloDetalle,
@@ -49,13 +50,15 @@ export class ModelosController {
   async save(
     @Body() dto: SaveModeloDto,
   ): Promise<{ success: boolean; message: string }> {
-    return this.modelosService.save(dto);
+    const parsed = SaveModeloSchema.parse(dto);
+    return this.modelosService.save(parsed);
   }
 
   @Post('eliminar')
   async eliminar(
     @Body() body: { id: string },
   ): Promise<{ success: boolean; message: string }> {
-    return this.modelosService.eliminar(body.id);
+    const { id } = z.object({ id: z.string().min(1) }).parse(body);
+    return this.modelosService.eliminar(id);
   }
 }

@@ -7,6 +7,7 @@ import {
   getEstadoCuentaFiltrosAction,
   getEstadoCuentaRecibosAction,
   generarLiquidacionDJAction,
+  eliminarAcogimientoAction,
   getLiquidacionReporteAction,
   getVerPagosAction,
   getDeudaConsolidadoAction,
@@ -25,6 +26,7 @@ import { construirHtmlDeudaConsolidada } from "./reportes/DeudaConsolidada/repor
 import GenerarDeudaModal from "./generar-deuda-modal";
 import FraccionarDeudaModal from "./fraccionar-deuda-modal";
 import VerFraccionamientosModal from "./ver-fraccionamientos-modal";
+import VerDetalleVtModal from "./ver-detalle-vt-modal";
 import { getStoredUser } from "@/lib/api";
 import ReporteViewerModal from "@/components/reportes/reporte-viewer-modal";
 import ConfirmDialog from "@/components/confirm-dialog";
@@ -88,10 +90,19 @@ const ACTION_BUTTONS: {
   { label: "Generar Liquidación", primary: true },
   { label: "Fraccionar" },
   { label: "Ver Fraccionamiento" },
-  { label: "Mostrar Benef. Fracc." },
-  { label: "Pasar a Coactivo" },
-  { label: "Quitar Coactivo" },
   { label: "Generar Deuda" },
+];
+
+// tipo_rec codes that represent an acogimiento (legacy eliminar_acogimiento()).
+const ACOGIMIENTO_TIPO_REC = [
+  "00.46",
+  "00.47",
+  "00.48",
+  "00.49",
+  "00.50",
+  "46.35",
+  "00.97",
+  "25.19",
 ];
 
 // ─── Filter groupboxes (placeholder data — will come from SPs) ──
@@ -411,6 +422,9 @@ export default function EstadoCuentaModal({
   const [consolidadoReportePdf, setConsolidadoReportePdf] = useState<ReportePdfConfig | null>(null);
   const [isGenerarDeudaOpen, setIsGenerarDeudaOpen] = useState(false);
   const [deudaError, setDeudaError] = useState<string | null>(null);
+  /** Success/info banner (e.g. "Se Eliminó correctamente...") shown next to the error banner. */
+  const [deudaInfo, setDeudaInfo] = useState<string | null>(null);
+  const [loadingEliminarAcog, setLoadingEliminarAcog] = useState(false);
   // Fraccionar Deuda — modal + loading
   const [fraccionarLoading, setFraccionarLoading] = useState(false);
   const [isFraccionarOpen, setIsFraccionarOpen] = useState(false);
@@ -429,6 +443,9 @@ export default function EstadoCuentaModal({
   } | null>(null);
   // Ver Fraccionamiento — listado de convenios del contribuyente
   const [isVerFraccOpen, setIsVerFraccOpen] = useState(false);
+  // Ver Detalle VT — detalle de Orden de Pago del recibo VT seleccionado
+  const [isDetalleVtOpen, setIsDetalleVtOpen] = useState(false);
+  const [detalleVtIdRecibo, setDetalleVtIdRecibo] = useState("");
   // Accordion: group cabecera -> collapsed?
   const [collapsedGroups, setCollapsedGroups] = useState<
     Record<string, boolean>
@@ -463,6 +480,8 @@ export default function EstadoCuentaModal({
     setCollapsedGroups({});
     setLastCriterio(null);
     setDeudaError(null);
+    setDeudaInfo(null);
+    setLoadingEliminarAcog(false);
     setLoadingDeuda(false);
     setLoadingLiquidacion(false);
     setLiquidacionReporteHtml(null);
@@ -477,6 +496,8 @@ export default function EstadoCuentaModal({
     setIsFraccionarOpen(false);
     setFraccionarData(null);
     setIsVerFraccOpen(false);
+    setIsDetalleVtOpen(false);
+    setDetalleVtIdRecibo("");
   }, []);
 
   useEffect(() => {
@@ -524,11 +545,12 @@ export default function EstadoCuentaModal({
       .map((code) => code.trim().replace(/^\*|\*$/g, ""))
       .filter(Boolean);
 
-  const handleMostrar = async (criterio: number) => {
-    if (!contribuyenteCodigo || loadingDeuda) return;
+  const handleMostrar = async (criterio: number): Promise<boolean> => {
+    if (!contribuyenteCodigo || loadingDeuda) return false;
     const queryId = ++queryIdRef.current;
     setLoadingDeuda(true);
     setDeudaError(null);
+    setDeudaInfo(null);
     try {
       const result = await getEstadoCuentaRecibosAction({
         codigo: contribuyenteCodigo,
@@ -554,17 +576,87 @@ export default function EstadoCuentaModal({
         soloCoactivo,
       });
       // Discard the result if the modal closed or a newer query started.
-      if (queryId !== queryIdRef.current) return;
+      if (queryId !== queryIdRef.current) return false;
       if (result.success) {
         setRows(result.data.map((r) => ({ ...r, selected: false })));
         setCollapsedGroups({}); // fresh results start fully expanded
         setLastCriterio(criterio);
+        return true;
       } else {
         setDeudaError(result.error);
-        setRows([]);
+        return false;
       }
     } finally {
       if (queryId === queryIdRef.current) setLoadingDeuda(false);
+    }
+  };
+
+  // ── "Ver Detalle VT": valida la selección y abre el modal del detalle ──
+  // Port de verDetaVT(): D1 — primero la selección vacía para evitar el
+  // crash del índice [0]; luego el primer seleccionado debe tener ubica VT.
+  const handleVerDetalleVT = () => {
+    const selectedRows = rows.filter((r) => r.selected);
+    if (selectedRows.length === 0) {
+      setDeudaError("Seleccione al menos un registro!");
+      setDeudaInfo(null);
+      return;
+    }
+    if ((selectedRows[0].ubica ?? "").trim() !== "VT") {
+      setDeudaError("Seleccione solo VT. Notificado!");
+      setDeudaInfo(null);
+      return;
+    }
+    setDeudaError(null);
+    setDeudaInfo(null);
+    setDetalleVtIdRecibo(selectedRows[0].idrecibo);
+    setIsDetalleVtOpen(true);
+  };
+
+  // ── "Eliminar Acog.": soft-delete (estado = '2') selected acogimiento receipts ──
+  // Port of the legacy eliminar_acogimiento(): only acogimiento tipo_rec codes
+  // are deletable, one POST per receipt, then the grid reloads.
+  const handleEliminarAcogimiento = async () => {
+    if (!contribuyenteCodigo || loadingEliminarAcog) return;
+
+    const selectedRows = rows.filter((r) => r.selected);
+    if (selectedRows.length === 0) {
+      setDeudaError('Seleccione al menos un registro!');
+      setDeudaInfo(null);
+      return;
+    }
+    if (selectedRows.some((r) => !ACOGIMIENTO_TIPO_REC.includes(r.tipoRec))) {
+      setDeudaError('Seleccione solo Acogimientos!');
+      setDeudaInfo(null);
+      return;
+    }
+
+    setLoadingEliminarAcog(true);
+    setDeudaError(null);
+    setDeudaInfo(null);
+    try {
+      let message = 'Se Eliminó correctamente el(los) Acogimiento(s).';
+      let deleted = 0;
+      for (const row of selectedRows) {
+        const result = await eliminarAcogimientoAction(row.idrecibo);
+        if (!result.success) {
+          setDeudaError(result.error);
+          if (deleted > 0 && lastCriterio !== null) await handleMostrar(lastCriterio);
+          return;
+        }
+        message = result.message;
+        deleted += 1;
+      }
+      // Reload with the last criterion (legacy: grid.getStore().loadPage).
+      if (lastCriterio !== null) {
+        const reloaded = await handleMostrar(lastCriterio);
+        if (reloaded) setDeudaInfo(message);
+      } else {
+        setDeudaInfo(message);
+      }
+    } catch {
+      setDeudaError('Error al intentar eliminar Acogimiento.');
+    } finally {
+      setLoadingEliminarAcog(false);
     }
   };
 
@@ -1050,11 +1142,11 @@ export default function EstadoCuentaModal({
       ref={backdropRef}
       className="fixed inset-0 z-70 flex items-start justify-center overflow-y-auto bg-black/40 backdrop-blur-sm animate-fade-in p-4 pt-8"
     >
-      <div className="relative w-full max-w-275 rounded-xl border border-slate-200 bg-white shadow-2xl">
-        {/* ── Header ── */}
-        <div className="sticky top-0 z-10 flex items-center justify-between rounded-t-xl bg-linear-to-r from-emerald-700 via-emerald-800 to-slate-800 px-4 py-2.5">
+      <div className="relative flex max-h-[calc(100vh-3rem)] w-full max-w-300 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+        {/* ── Header (fijo: no se desplaza con el scroll del body) ── */}
+        <div className="z-10 flex shrink-0 items-center justify-between rounded-t-xl bg-linear-to-r from-sat-navy via-[#1b2b4a] to-slate-800 px-4 py-2.5">
           <div className="flex items-center gap-2">
-            <div className="h-3.5 w-0.5 rounded-full bg-emerald-300" />
+            <div className="h-3.5 w-0.5 rounded-full bg-sat-cyan" />
             <h2 className="font-outfit text-sm font-bold tracking-tight text-white">
               Estado de Cuenta
             </h2>
@@ -1069,7 +1161,7 @@ export default function EstadoCuentaModal({
           </button>
         </div>
 
-        <div className="space-y-3 p-4">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
           {/* ── 1. Contribuyente info ── */}
           <fieldset className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
             <legend className="px-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
@@ -1242,11 +1334,8 @@ export default function EstadoCuentaModal({
             </legend>
             {/* Capped height keeps the modal size stable regardless of how
                 many rows come back; the table scrolls inside. */}
-            {deudaError ? (
-              <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700">
-                {deudaError}
-              </div>
-            ) : (
+            {/* The error banner renders BELOW the table so a failed action
+                (e.g. Generar Liquidación) never wipes the loaded rows. */}
             <div className="max-h-[420px] overflow-auto rounded border border-slate-200 bg-white">
               <table className="w-full border-separate border-spacing-0 text-[10px]">
                 <thead>
@@ -1332,6 +1421,22 @@ export default function EstadoCuentaModal({
                 </tbody>
               </table>
             </div>
+
+            {deudaError && (
+              <div
+                role="alert"
+                className="mt-2 rounded border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700"
+              >
+                {deudaError}
+              </div>
+            )}
+            {deudaInfo && (
+              <div
+                role="status"
+                className="mt-2 rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-700"
+              >
+                {deudaInfo}
+              </div>
             )}
 
             {/* Summary inputs + action buttons under grid */}
@@ -1340,20 +1445,20 @@ export default function EstadoCuentaModal({
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    /* TODO: Mostrar logic */
-                  }}
+                  onClick={handleVerDetalleVT}
                   className="rounded bg-slate-600 px-2.5 py-1 text-[10px] font-medium text-white transition hover:bg-slate-700 active:scale-[0.98]"
                 >
                   Ver Detalle VT
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    /* TODO: Eliminar Acog. logic */
-                  }}
-                  className="rounded bg-slate-600 px-2.5 py-1 text-[10px] font-medium text-white transition hover:bg-slate-700 active:scale-[0.98]"
+                  disabled={loadingDeuda || loadingEliminarAcog}
+                  onClick={() => handleEliminarAcogimiento()}
+                  className="inline-flex items-center gap-1.5 rounded bg-slate-600 px-2.5 py-1 text-[10px] font-medium text-white transition hover:bg-slate-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
                 >
+                  {loadingEliminarAcog && (
+                    <Loader2 size={10} className="animate-spin" />
+                  )}
                   Eliminar Acog.
                 </button>
               </div>
@@ -1530,6 +1635,14 @@ export default function EstadoCuentaModal({
         onClose={() => setIsVerFraccOpen(false)}
         codigoContribuyente={contribuyente?.codigo}
         nombreContribuyente={contribuyente?.nombre}
+      />
+
+      {/* Ver Detalle VT — detalle de Orden de Pago del primer recibo VT
+          seleccionado (legacy: selectedRecordsArray[0].data.idrecibo). */}
+      <VerDetalleVtModal
+        isOpen={isDetalleVtOpen}
+        onClose={() => setIsDetalleVtOpen(false)}
+        idrecibo={detalleVtIdRecibo}
       />
 
       {/* Fraccionar Deuda — abre con los datos iniciales calculados

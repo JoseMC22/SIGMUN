@@ -132,6 +132,26 @@ export class AccionesInfraccionController {
     return this.accionesService.resolucionFraccionamiento(body.codigo, body.convenio);
   }
 
+  @Post('generar-resolucion-fraccionamiento')
+  async generarResolucionFraccionamiento(@Body() body: { codigo: string; convenio: string }) {
+    return this.accionesService.generarResolucionFraccionamiento(body.codigo, body.convenio);
+  }
+
+  @Post('anular-convenio')
+  async anularConvenio(@Body() body: { codigo: string; convenio: string; operador?: string; estacion?: string }) {
+    return this.accionesService.anularConvenio(body.codigo, body.convenio, body.operador ?? 'SISTEMA', body.estacion ?? 'SIGMUN-WEB');
+  }
+
+  @Post('anular-convenio-sc')
+  async anularConvenioSc(@Body() body: { codigo: string; convenio: string; operador?: string; estacion?: string }) {
+    return this.accionesService.anularConvenioSc(body.codigo, body.convenio, body.operador ?? 'SISTEMA', body.estacion ?? 'SIGMUN-WEB');
+  }
+
+  @Post('reporte-tesoreria-fraccionamiento')
+  async reporteTesoreriaFraccionamiento(@Body() body: { desde: string; hasta: string; operador?: string }) {
+    return this.accionesService.reporteTesoreriaFraccionamiento(body.desde, body.hasta, body.operador ?? '');
+  }
+
   @Get('grid-importar-excel')
   async gridImportarExcel() {
     return this.accionesService.gridImportarExcel();

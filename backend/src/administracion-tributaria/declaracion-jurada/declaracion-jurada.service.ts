@@ -67,16 +67,38 @@ import {
   HistorialPredioItem,
 } from './dto/declaracion-jurada.types';
 import { EstadoCuentaRecibosDto } from './dto/estado-cuenta-recibos.dto';
+import type {
+  RusticoArancelDto,
+  RusticoGridRow,
+  RusticoGrabarDto,
+  RusticoModificarData,
+  RusticoPredioDto,
+} from './dto/rustico.dto';
+import type {
+  InquilinoActual,
+  InquilinoGrabarDto,
+  InquilinoGridRow,
+  InquilinoPredioDto,
+} from './dto/inquilino.dto';
 import { DeudaConsolidadoDto } from './dto/deuda-consolidado.dto';
 import { GenerarDeudaConceptoDto } from './dto/generar-deuda-concepto.dto';
 import { GenerarDeudaGuardarDto } from './dto/generar-deuda-guardar.dto';
 import { GenerarLiquidacionDJDto } from './dto/estado-cuenta-liquidacion.dto';
+import {
+  EliminarAcogimientoParams,
+  EliminarAcogimientoResult,
+} from './dto/eliminar-acogimiento.dto';
 import { GuardarContribuyenteDto } from './dto/guardar-contribuyente.dto';
 import { GuardarRepresentanteDto } from './dto/guardar-representante.dto';
 import { VincularRepresentanteDto } from './dto/vincular-representante.dto';
 import { EliminarContribuyenteDto } from './dto/eliminar-contribuyente.dto';
 import { EliminarRepresentanteDto } from './dto/eliminar-representante.dto';
 import type { SimuladoConvenioDto, GenerarConvenioDto } from './dto/fraccionar.dto';
+import {
+  DetalleVtDto,
+  DetalleVtResult,
+  DetalleVtRow,
+} from './dto/detalle-vt.dto';
 import { GuardarHojaResumenDto } from './dto/guardar-hoja-resumen.dto';
 import { GuardarPredioDto } from './dto/guardar-predio.dto';
 import type {
@@ -105,6 +127,8 @@ export class DeclaracionJuradaService {
   private readonly SP_VERBAJA = 'Rentas.sp_Verbaja';
   private readonly SP_LISTA_COMBO = 'Calculo.sp_ListaCombo';
   private readonly SP_BAJASPREDIO = '[Rentas].[BajasPredio]';
+  private readonly SP_MPRPRED = '[Rentas].[sp_MPRpred]';
+  private readonly SP_MINQUILINO = '[Rentas].[sp_MInquilino]';
   private readonly logger = new Logger(DeclaracionJuradaService.name);
 
   constructor(private readonly db: DatabaseService) {}
@@ -320,8 +344,7 @@ export class DeclaracionJuradaService {
 
   // ── Combos Datos Domicilio Fiscal ────────────────────────
 
-  private async getComboByBusc(busc: number): Promise<{ value: string; label: string }[]> {
-    const result = await this.db.executeProcedure<any>(this.SP_MCONTRIBUYENTE, { busc });
+  private async getComboByBusc(busc: number): Promise<{ value: string; label: string }[]> {    const result = await this.db.executeProcedure<any>(this.SP_MCONTRIBUYENTE, { busc });
     return (result.recordset ?? []).map((row: any) => {
       const vals = Object.values(row);
       return {
@@ -1264,6 +1287,88 @@ export class DeclaracionJuradaService {
   }
 
   // ── Generar Liquidación DJ (Estado de Cuenta modal) ─────────────────
+
+  // ── Estado de Cuenta: "Eliminar Acog." (legacy Rentascaja/eliminaracog) ──
+  // Soft-deletes (estado = '2') an acogimiento receipt. Access is gated by
+  // the legacy DB function [Acceso].[fn_ver_acceso](usuario, '01.01.43') and
+  // the UPDATE is restricted to the legacy acogimiento tipo_rec codes.
+  async eliminarAcogimiento(
+    params: EliminarAcogimientoParams,
+  ): Promise<EliminarAcogimientoResult> {
+    const { idrecibo, operador, estacion } = params;
+    try {
+      const permisoResult = await this.db.queryWithParams<{ permiso: number | string }>(
+        "SELECT [Acceso].[fn_ver_acceso](@usuario, '01.01.43') AS permiso",
+        { usuario: operador },
+      );
+      const permisoRow = permisoResult.recordset?.[0];
+      const permiso = Number(permisoRow?.permiso ?? 0);
+      if (permiso !== 1) {
+        return {
+          success: false,
+          error: 'No tienes Permiso para Eliminar Acogimientos (01.01.43).',
+        };
+      }
+
+      // Legacy parity: both UPDATEs ran back-to-back; here they run in one
+      // transaction (XACT_ABORT ON) so Cabecera never diverges from MRecibos.
+      const script = `
+        SET XACT_ABORT ON;
+        DECLARE @afectados INT = 0;
+        BEGIN TRY
+          BEGIN TRANSACTION;
+          UPDATE Caja.MRecibos
+          SET estado = '2', operador = @usuario, estacion = @estacion, fec_pago = GETDATE()
+          WHERE idrecibo = @idrecibo
+            AND tipo_rec IN ('00.46','00.47','00.48','00.49','00.50','46.35','00.97','25.19');
+          SET @afectados = @@ROWCOUNT;
+          IF @afectados > 0
+          BEGIN
+            UPDATE Certificado.Cabecera
+            SET estado = '2', usu_act = @usuario, estacion_act = @estacion, fec_act = GETDATE()
+            WHERE idrecibo = @idrecibo;
+          END
+          COMMIT TRANSACTION;
+          IF @afectados > 0
+            SELECT '1' AS resultado, 'Se Eliminó correctamente el(los) Acogimiento(s).' AS mensaje;
+          ELSE
+            SELECT '0' AS resultado, 'Seleccione solo Acogimientos!' AS mensaje;
+        END TRY
+        BEGIN CATCH
+          IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+          SELECT '0' AS resultado, ERROR_MESSAGE() AS mensaje;
+        END CATCH
+      `;
+
+      const result = await this.db.queryWithParams<{
+        resultado: string;
+        mensaje: string;
+      }>(script, { idrecibo, usuario: operador, estacion });
+      const first = result.recordset?.[0];
+      if (!first || String(first.resultado) !== '1') {
+        return {
+          success: false,
+          error: first?.mensaje || 'Error al intentar eliminar Acogimiento.',
+        };
+      }
+      this.logger.log(
+        `Acogimiento eliminado: idrecibo=${idrecibo} operador=${operador}`,
+      );
+      return { success: true, message: first.mensaje };
+    } catch (error) {
+      this.logger.error(
+        `Error al eliminar acogimiento idrecibo=${idrecibo}: ${
+          error instanceof Error ? error.message : 'unknown'
+        }`,
+      );
+      return {
+        success: false,
+        error: `Error al intentar eliminar Acogimiento: ${
+          error instanceof Error ? error.message : 'Error desconocido'
+        }`,
+      };
+    }
+  }
 
   async generarLiquidacionDJ(
     dto: GenerarLiquidacionDJDto,
@@ -3769,6 +3874,27 @@ export class DeclaracionJuradaService {
   }
 
   /**
+   * Map de catálogos combo: dedupe by value (keep first occurrence) y drop
+   * de filas placeholder ("Seleccionar", "[Seleccione]", valor vacío).
+   * Reutilizado por getPredioCombos y el submodal rústico.
+   */
+  private mapComboOptions(recordset: any[] | undefined): PredioComboOption[] {
+    const PLACEHOLDER_LABEL = /^\s*\[?\s*seleccion(?:ar|e)\s*\]?\s*\.{0,3}\s*$/i;
+    const seen = new Set<string>();
+    const out: PredioComboOption[] = [];
+    for (const row of recordset ?? []) {
+      const vals = Object.values(row);
+      const value = String(vals[0] ?? '').trim();
+      const label = String(vals[1] ?? '').trim();
+      if (value === '' || PLACEHOLDER_LABEL.test(label)) continue;
+      if (seen.has(value)) continue;
+      seen.add(value);
+      out.push({ value, label });
+    }
+    return out;
+  }
+
+  /**
    * Combos del formulario de predio — replica los selects que pinta
    * prediosAction del legado:
    *  · rentas.sp_predio @msquery=1..13 (@tipo_predi=1 en 1,2,3,4,5,7,9)
@@ -3778,21 +3904,8 @@ export class DeclaracionJuradaService {
    *  · Rentas.sp_MInstalacion @busc=5 (detalle de instalaciones)
    */
   async getPredioCombos(anno: string): Promise<PredioCombosResult> {
-    // Dedupe by value (keep first occurrence): catalog SPs can return repeated ids
-    // (e.g. '00') and React <option key={o.value}> requires unique values.
-    const map = (recordset: any[] | undefined): PredioComboOption[] => {
-      const seen = new Set<string>();
-      const out: PredioComboOption[] = [];
-      for (const row of recordset ?? []) {
-        const vals = Object.values(row);
-        const value = String(vals[0] ?? '').trim();
-        if (seen.has(value)) continue;
-        seen.add(value);
-        out.push({ value, label: String(vals[1] ?? '').trim() });
-      }
-      return out;
-    };
-
+    const map = (recordset: any[] | undefined): PredioComboOption[] =>
+      this.mapComboOptions(recordset);
     const predio = (msquery: number, conTipoPredi: boolean) =>
       this.db.executeProcedure<any>('rentas.sp_predio',
         conTipoPredi ? { msquery, tipo_predi: 1 } : { msquery });
@@ -3910,6 +4023,15 @@ export class DeclaracionJuradaService {
       return String(raw).trim();
     };
 
+    /** Primer valor no vacío entre varios nombres de columna candidatos. */
+    const pick = (...keys: string[]): string => {
+      for (const k of keys) {
+        const v = s(k);
+        if (v) return v;
+      }
+      return '';
+    };
+
     /**
      * Bandera (bit de SQL Server). node-mssql entrega boolean, pero se
      * aceptan también '1'/'0' y los textos de SSMS por robustez.
@@ -3979,6 +4101,28 @@ export class DeclaracionJuradaService {
       );
     };
 
+    // Arbitrios del resumen (legacy prediostAction "Trae datos de los
+    // arbitrios"): [Rentas].[sp_VistaPred] msquery=4 → [0] Barrido,
+    // [1] Recolección, [2] Parques, [3] Serenazgo.
+    const arbResult = await this.db.executeProcedure<Record<string, unknown>>(
+      '[Rentas].[sp_VistaPred]',
+      {
+        msquery: 4,
+        codigo: codigo ?? '',
+        anno: anno ?? '',
+        cod_pred: codPred ?? '',
+        anexo: anexo ?? '',
+        sub_anexo: subAnexo ?? '',
+      },
+    );
+    const arbRow = arbResult.recordset?.[0];
+    const arbVals = arbRow ? Object.values(arbRow) : [];
+    const arb = (i: number): string => {
+      const raw = arbVals[i];
+      if (raw === null || raw === undefined) return '';
+      return String(raw).trim();
+    };
+
     return {
       // Identificadores
       codigo: s('codigo'),
@@ -4012,6 +4156,10 @@ export class DeclaracionJuradaService {
       cmbCondicionpredio: s('cond_espe_predio_id'),
       cmbInterior: s('tipo_interior_id'),
       cmbSituacionPredio: s('situacion_predio_id'),
+      // Legacy prediostAction: cmbTipoAdqui=[57], cmbMotivoReg=[58], cmbMotivoDec=[66]
+      cmbTipoAdqui: pick('id_tipoadqui', 'tipo_adqui', 'id_tipo_adqui', 'tipoadqui'),
+      cmbMotivoReg: pick('id_tipo_motivo', 'tipo_motivo', 'motivo_registro', 'id_motivo_reg'),
+      cmbMotivoDec: pick('motivo_declaracion_id', 'motivo_declaracion', 'id_motivo_declaracion'),
       txtNroCond: s('num_condo'),
       txtNroPiso: s('num_pisos'),
       txtAreaTerreno: s('area_terreno'),
@@ -4070,10 +4218,10 @@ export class DeclaracionJuradaService {
       txtConstruccion: s('val_total_constru'),
       txtInstalaciones: s('val_total_instala'),
       txtAutovaluo: s('val_autoavaluo'),
-      txtBarrido: '',
-      txtRecoleccion: '',
-      txtParques: '',
-      txtSerenazgo: '',
+      txtBarrido: arb(0),
+      txtRecoleccion: arb(1),
+      txtParques: arb(2),
+      txtSerenazgo: arb(3),
       // Auditoría
       usuario: s('operador'),
       estacion: s('estacion'),
@@ -4768,5 +4916,353 @@ export class DeclaracionJuradaService {
     const v = Object.values(row).map((x) => String(x ?? '').trim());
     if (v[0] === 'Exito') return { success: true, mensaje: v[1] ?? '' };
     return { success: false, mensaje: 'No se pudo recuperar ' + (v[1] ?? '') };
+  }
+
+  // ── Estado de Cuenta: "Ver Detalle VT" (legacy Rentascaja/verdetallevt) ──
+  // Port of verDetaVT(): [Rentas].[SP_Dvalores] @msquery=7 (header), 1 (rows)
+  // and 2 (grand total).
+  async getDetalleVT(dto: DetalleVtDto): Promise<DetalleVtResult> {
+    const SP_DVALORES = '[Rentas].[SP_Dvalores]';
+    try {
+      const headerResult = await this.db.executeProcedure<any>(SP_DVALORES, {
+        msquery: 7,
+        idrecibo: dto.idrecibo,
+      });
+      const headerRow = headerResult.recordset?.[0] as
+        | Record<string, unknown>
+        | undefined;
+      if (!headerRow) {
+        return {
+          success: false,
+          error: 'No se encontró la orden de pago para el recibo indicado.',
+        };
+      }
+
+      // Header columns are positional ([0..8]); the SP does not expose stable
+      // names, so read Object.values in the legacy order:
+      // id_valor, num_valor, anno_valor, titulo, num_cargo, anno_cargo,
+      // fecha_reg, codigo, contribuyente.
+      const hv = Object.values(headerRow);
+      const idValor = String(hv[0] ?? '').trim();
+      const numValor = String(hv[1] ?? '').trim();
+      const annoValor = String(hv[2] ?? '').trim();
+      const titulo = String(hv[3] ?? '').trim();
+      const numCargo = String(hv[4] ?? '').trim();
+      const annoCargo = String(hv[5] ?? '').trim();
+      const fechaReg = hv[6];
+      const codigo = String(hv[7] ?? '').trim();
+      const contribuyente = String(hv[8] ?? '').trim();
+
+      const detailParams = {
+        id_valor: idValor,
+        num_val: numValor,
+        ano_val: annoValor,
+      };
+      const [detailRes, totalRes] = await Promise.all([
+        this.db.executeProcedure<any>(SP_DVALORES, { msquery: 1, ...detailParams }),
+        this.db.executeProcedure<any>(SP_DVALORES, { msquery: 2, ...detailParams }),
+      ]);
+
+      // Detail rows: name-first case-insensitive lookup, falling back to the
+      // legacy positional index (id→1, anno→2, imp_insol→3, imp_reaj→4,
+      // costo_emis→5, mora→6, total→7, anio→8).
+      const pick = (
+        row: Record<string, unknown>,
+        name: string,
+        index: number,
+      ): unknown => {
+        const target = name.toLowerCase();
+        for (const key of Object.keys(row)) {
+          if (key.toLowerCase() === target) return row[key];
+        }
+        return Object.values(row)[index];
+      };
+      const num = (value: unknown): number => Number(value) || 0;
+
+      const detalles: DetalleVtRow[] = (
+        (detailRes.recordset ?? []) as Record<string, unknown>[]
+      ).map((row) => {
+        const id = pick(row, 'id', 1);
+        const anno = pick(row, 'anno', 2);
+        const insol = pick(row, 'imp_insol', 3);
+        const reaj = pick(row, 'imp_reaj', 4);
+        const costo = pick(row, 'costo_emis', 5);
+        const mora = pick(row, 'mora', 6);
+        const total = pick(row, 'total', 7);
+        const anio = pick(row, 'anio', 8);
+        return {
+          isChild: Number(id) !== 0,
+          periodo: String(anno ?? '').trim(),
+          insoluto: num(insol),
+          reajuste: num(reaj),
+          costoEmision: num(costo),
+          mora: num(mora),
+          total: num(total),
+          groupId: String(anio ?? ''),
+        };
+      });
+
+      // Grand total: first value of the first @msquery=2 row.
+      const totalRow = (totalRes.recordset ?? [])[0] as
+        | Record<string, unknown>
+        | undefined;
+      const montoTotal = totalRow ? num(Object.values(totalRow)[0]) : 0;
+
+      let fechaRegistro: string;
+      if (fechaReg instanceof Date) {
+        fechaRegistro = `${fechaReg.getDate()}/${
+          fechaReg.getMonth() + 1
+        }/${fechaReg.getFullYear()}`;
+      } else {
+        fechaRegistro = String(fechaReg ?? '').trim();
+      }
+
+      return {
+        success: true,
+        data: {
+          documento: 'Orden de Pago ' + titulo + '-' + numValor + '-' + annoValor,
+          codigo,
+          contribuyente,
+          cargo: numCargo + '-' + annoCargo,
+          fechaRegistro,
+          montoTotal,
+          detalles,
+        },
+      };
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Error desconocido';
+      this.logger.error(`Error al consultar el detalle VT: ${message}`);
+      return {
+        success: false,
+        error: `Error al consultar el detalle VT: ${message}`,
+      };
+    }
+  }
+
+  // ═══ Rústico (autovalúo del terreno) — Rentas.sp_MPRpred @buscar 1..8 ═══
+  // Port del modal legacy rentas/rustico (rusticoAction + sus sub-actions).
+  // El SP no trae el share (.sql): el mapeo posicional sigue al legacy
+  // RentasController (índices del SELECT).
+
+  /**
+   * Grilla de terrenos rústicos del predio — @buscar=4.
+   * Mapeo posicional (legacy gridrusticoAction):
+   *   idx=[10], tierra=[12], catego=[11], arancel=[7], hectaria=[8], valuo=[9].
+   */
+  async getRusticoGrid(p: RusticoPredioDto): Promise<RusticoGridRow[]> {
+    const result = await this.db.executeProcedure<any>(this.SP_MPRPRED, {
+      buscar: 4,
+      codigo: p.codigo,
+      anno: p.anno,
+      cod_pred: p.cod_pred,
+      anexo: p.anexo,
+      sub_anexo: p.sub_anexo,
+    });
+    return (result.recordset ?? []).map((row: any) => {
+      const v = Object.values(row).map((x) => String(x ?? '').trim());
+      const get = (i: number) => v[i] ?? '';
+      return {
+        idx: get(10),
+        tierra: get(12),
+        catego: get(11),
+        arancel: get(7),
+        hectaria: get(8),
+        valuo: get(9),
+      };
+    });
+  }
+
+  /** Agregar terreno rústico — @buscar=1 (legacy crearrusticoAction). */
+  async crearRustico(p: RusticoPredioDto): Promise<void> {
+    await this.db.executeProcedure<any>(this.SP_MPRPRED, {
+      buscar: 1,
+      codigo: p.codigo,
+      anno: p.anno,
+      cod_pred: p.cod_pred,
+      anexo: p.anexo,
+      sub_anexo: p.sub_anexo,
+    });
+  }
+
+  /**
+   * Carga del submodal de edición (legacy modificarrusticoAction):
+   *   @buscar=6 → combos de Clasificación
+   *   @buscar=7 → combos de Categoría
+   *   @buscar=5 + @idx → fila actual del terreno
+   * Mapeo posicional de la fila: idArancel=[5], idCategoria=[6], arancel=[7],
+   * hectareas=[8], valuo=[9].
+   */
+  async getRusticoModificar(idx: string): Promise<RusticoModificarData> {
+    const id = String(idx ?? '').trim();
+    const [claRes, catRes, actRes] = await Promise.all([
+      this.db.executeProcedure<any>(this.SP_MPRPRED, { buscar: 6 }),
+      this.db.executeProcedure<any>(this.SP_MPRPRED, { buscar: 7 }),
+      this.db.executeProcedure<any>(this.SP_MPRPRED, { buscar: 5, idx: id }),
+    ]);
+
+    const row = actRes.recordset?.[0];
+    if (!row) {
+      throw new Error('No se encontró el terreno rústico.');
+    }
+    const v = Object.values(row).map((x) => String(x ?? '').trim());
+    const get = (i: number) => v[i] ?? '';
+
+    return {
+      clasificaciones: this.mapComboOptions(claRes.recordset),
+      categorias: this.mapComboOptions(catRes.recordset),
+      actual: {
+        idx: id,
+        idArancel: get(5),
+        idCategoria: get(6),
+        arancel: get(7),
+        hectareas: get(8),
+        valuo: get(9),
+      },
+    };
+  }
+
+  /**
+   * Grabar terreno rústico — @buscar=2 (legacy grabarrusticoAction).
+   * Las comas del área de terreno se quitan antes de enviarlas al SP y el
+   * mensaje de la primera columna se devuelve tal cual (banner del submodal).
+   */
+  async grabarRustico(p: RusticoGrabarDto): Promise<string> {
+    const result = await this.db.executeProcedure<any>(this.SP_MPRPRED, {
+      buscar: 2,
+      idx: p.idx,
+      id_arancel00: p.cbClasificacion,
+      id_categ00: p.cbinCategoria,
+      hectareas00: p.txtareaterreno.replace(/,/g, ''),
+    });
+    return String(Object.values(result.recordset?.[0] ?? {})[0] ?? '').trim();
+  }
+
+  /** Eliminar terreno rústico — @buscar=3 (legacy eliminarrusticoAction). */
+  async eliminarRustico(idx: string): Promise<void> {
+    await this.db.executeProcedure<any>(this.SP_MPRPRED, {
+      buscar: 3,
+      idx,
+    });
+  }
+
+  /**
+   * Arancel para la combinación clasificación/categoría del terreno —
+   * @buscar=8 (legacy arancelrusticoAction). Devuelve la primera columna.
+   */
+  async getRusticoArancel(p: RusticoArancelDto): Promise<string> {
+    const result = await this.db.executeProcedure<any>(this.SP_MPRPRED, {
+      buscar: 8,
+      idx: p.getvalue,
+      id_arancel00: p.cbClasificacion,
+      id_categ00: p.cbinCategoria,
+    });
+    return String(Object.values(result.recordset?.[0] ?? {})[0] ?? '').trim();
+  }
+
+  // ═══ Inquilino (determinación inquilino del predio) — Rentas.sp_MInquilino @buscar 1..5 ═══
+  // Port del modal legacy inquilino (inquilinoAction + sus sub-actions).
+  // El SP no trae el share (.sql): el mapeo posicional sigue al legacy
+  // RentasController (índices del SELECT).
+
+  /**
+   * Grilla de inquilinos del predio — @buscar=4.
+   * Mapeo posicional (legacy gridinquilinoAction):
+   *   idx=[8], codigo=[5], nombre=[6], areaConstruida=[7], estado=[9],
+   *   desde=[10], hasta=[11].
+   */
+  async getInquilinoGrid(p: InquilinoPredioDto): Promise<InquilinoGridRow[]> {
+    const result = await this.db.executeProcedure<any>(this.SP_MINQUILINO, {
+      buscar: 4,
+      codigo: p.codigo,
+      anno: p.anno,
+      cod_pred: p.cod_pred,
+      anexo: p.anexo,
+      sub_anexo: p.sub_anexo,
+    });
+    return (result.recordset ?? []).map((row: any) => {
+      const v = Object.values(row).map((x) => String(x ?? '').trim());
+      const get = (i: number) => v[i] ?? '';
+      return {
+        idx: get(8),
+        codigo: get(5),
+        nombre: get(6),
+        areaConstruida: get(7),
+        estado: get(9),
+        desde: get(10),
+        hasta: get(11),
+      };
+    });
+  }
+
+  /** Agregar inquilino — @buscar=1 (legacy crearinquilinoAction). */
+  async crearInquilino(p: InquilinoPredioDto): Promise<void> {
+    await this.db.executeProcedure<any>(this.SP_MINQUILINO, {
+      buscar: 1,
+      codigo: p.codigo,
+      anno: p.anno,
+      cod_pred: p.cod_pred,
+      anexo: p.anexo,
+      sub_anexo: p.sub_anexo,
+    });
+  }
+
+  /**
+   * Carga del submodal de edición (legacy modificarinquilinoAction):
+   * @buscar=5 + @idx → fila actual del inquilino.
+   * Mapeo posicional de la fila: codigo=[2], nombre=[3], areaConstruida=[4],
+   * desde=[5], hasta=[6].
+   */
+  async getInquilinoModificar(idx: string): Promise<InquilinoActual> {
+    const result = await this.db.executeProcedure<any>(this.SP_MINQUILINO, {
+      buscar: 5,
+      idx: String(idx ?? '').trim(),
+    });
+
+    const row = result.recordset?.[0];
+    if (!row) {
+      throw new Error('No se encontró el inquilino.');
+    }
+    const v = Object.values(row).map((x) => String(x ?? '').trim());
+    const get = (i: number) => v[i] ?? '';
+
+    return {
+      idx: String(idx ?? '').trim(),
+      codigo: get(2),
+      nombre: get(3),
+      areaConstruida: get(4),
+      desde: get(5),
+      hasta: get(6),
+    };
+  }
+
+  /**
+   * Grabar inquilino — @buscar=2 (legacy grabarinquilinoAction).
+   * Las comas del área construida se quitan antes de enviarlas al SP y el
+   * mensaje de la primera columna se devuelve tal cual (banner del submodal).
+   * Operador/estación derivados en el controller (JWT/IP, como eliminar-acogimiento).
+   */
+  async grabarInquilino(
+    p: InquilinoGrabarDto & { operador: string; estacion: string },
+  ): Promise<string> {
+    const result = await this.db.executeProcedure<any>(this.SP_MINQUILINO, {
+      buscar: 2,
+      idx: p.idx,
+      codigo_inqui: p.txtcodigoin,
+      area_construida: p.txtareain.replace(/,/g, ''),
+      desde: p.txtdesde,
+      hasta: p.txthasta,
+      estacion: p.estacion,
+      operador: p.operador,
+    });
+    return String(Object.values(result.recordset?.[0] ?? {})[0] ?? '').trim();
+  }
+
+  /** Eliminar inquilino — @buscar=3 (legacy eliminarinquilinoAction). */
+  async eliminarInquilino(idx: string): Promise<void> {
+    await this.db.executeProcedure<any>(this.SP_MINQUILINO, {
+      buscar: 3,
+      idx,
+    });
   }
 }

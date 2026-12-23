@@ -166,8 +166,8 @@ describe('AccionesInfraccionService', () => {
       expect(db.executeProcedure).toHaveBeenCalledWith(
         'Rentas.GeneraConveniopape',
         expect.objectContaining({
-          fec_gen: '20260923',
-          fec_cuo: '20261023',
+          fec_gen: '20260922',
+          fec_cuo: '20261022',
         }),
       );
     });
@@ -202,8 +202,8 @@ describe('AccionesInfraccionService', () => {
       expect(db.executeProcedure).toHaveBeenCalledWith(
         'Rentas.CuotasConvenio',
         expect.objectContaining({
-          fec_gen: '20260923',
-          fec_cuo: '20261023',
+          fec_gen: '20260922',
+          fec_cuo: '20261022',
         }),
       );
     });

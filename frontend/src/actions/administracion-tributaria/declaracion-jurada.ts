@@ -996,6 +996,45 @@ export async function generarLiquidacionDJAction(
   }
 }
 
+// ─── Eliminar Acogimiento (POST) ──────────────────────────
+// Soft-delete (estado = '2') of one acogimiento receipt. The backend
+// checks access code 01.01.43 and returns the legacy message.
+
+export async function eliminarAcogimientoAction(
+  idrecibo: string,
+): Promise<{ success: true; message: string } | { success: false; error: string }> {
+  try {
+    const response = await authFetch('/declaracion-jurada/estado-cuenta/eliminar-acogimiento', {
+      method: 'POST',
+      body: JSON.stringify({ idrecibo }),
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false as const,
+        error: errorData.error ?? errorData.message ?? `Error ${response.status}`,
+      };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return {
+        success: false as const,
+        error: result.error ?? 'Error al intentar eliminar Acogimiento.',
+      };
+    }
+    const data = result.data ?? result;
+    return {
+      success: true as const,
+      message: String(data.message ?? 'Se Eliminó correctamente el(los) Acogimiento(s).'),
+    };
+  } catch (error) {
+    return {
+      success: false as const,
+      error: `Error al intentar eliminar Acogimiento: ${error instanceof Error ? error.message : 'Error de conexión'}`,
+    };
+  }
+}
+
 // ─── Reporte Liquidación (GET) ────────────────────────────
 
 export async function getLiquidacionReporteAction(
@@ -2723,8 +2762,16 @@ export async function getValorPisoAction(
       const errorData = await response.json().catch(() => ({}));
       return { success: false as const, error: errorData.error ?? `Error ${response.status}` };
     }
-    const data = await response.json();
-    return { success: true, data };
+    const result = await response.json();
+    // Backend returns { success, data } — unwrap data so the modal receives
+    // ValorPisoResult (or { incomplete: true }) directly.
+    if (result?.success === false) {
+      return {
+        success: false as const,
+        error: result.error ?? 'Error al calcular el valor del piso.',
+      };
+    }
+    return { success: true as const, data: result.data ?? result };
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : 'Error al calcular el valor del piso.' };
   }
@@ -3262,6 +3309,9 @@ export interface PredioDataResult {
   cmbEstadoConst: string;
   cmbCondicion: string;
   cmbCondicionpredio: string;
+  cmbTipoAdqui: string;
+  cmbMotivoReg: string;
+  cmbMotivoDec: string;
   cmbInterior: string;
   cmbSituacionPredio: string;
   txtNroCond: string;
@@ -3352,6 +3402,410 @@ export async function getPredioDataAction(
     const result = await response.json();
     if (!result.success) return { success: false as const, error: result.error ?? 'Error al cargar los datos del predio.' };
     return { success: true as const, data: result.data };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+// ─── Ver Detalle VT (GET) ─────────────────────────────────
+// legacy: Rentascaja/verdetallevt → [Rentas].[SP_Dvalores] msquery 7/1/2.
+
+export interface DetalleVtRow {
+  /** false = fila padre (checkbox); true = fila hija oculta de su grupo. */
+  isChild: boolean;
+  periodo: string;
+  insoluto: number;
+  reajuste: number;
+  costoEmision: number;
+  mora: number;
+  total: number;
+  /** Id de grupo (msquery=1 col [8] anio): agrupa a la fila con su padre. */
+  groupId: string;
+}
+
+export interface DetalleVtData {
+  documento: string;
+  codigo: string;
+  contribuyente: string;
+  cargo: string;
+  fechaRegistro: string;
+  montoTotal: number;
+  detalles: DetalleVtRow[];
+}
+
+export async function getDetalleVTAction(
+  idrecibo: string,
+): Promise<{ success: true; data: DetalleVtData } | { success: false; error: string }> {
+  try {
+    const response = await authFetch(
+      `/declaracion-jurada/estado-cuenta/detalle-vt?idrecibo=${encodeURIComponent(idrecibo)}`,
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false as const,
+        error: errorData.error ?? errorData.message ?? `Error ${response.status}`,
+      };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return {
+        success: false as const,
+        error: result.error ?? 'Error al obtener el detalle del valor.',
+      };
+    }
+    return { success: true as const, data: result.data ?? result };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+// ─── Predio Rústico (modal desde Mantenimiento de Predio) ──
+// Port de AgregarRustico() / rentas/rustico.phtml + js_rentas_rustico.js.
+// Grilla y ABM del autovalúo del terreno sobre Rentas.sp_MPRpred (@buscar 1..8).
+
+export interface RusticoPredioParams {
+  codigo: string;
+  anno: string;
+  codPred: string;
+  anexo: string;
+  subAnexo: string;
+}
+
+export interface RusticoGridRow {
+  idx: string;
+  /** Clasificación (columna legacy tierra). */
+  tierra: string;
+  /** Categoría (columna legacy catego). */
+  catego: string;
+  arancel: string;
+  hectaria: string;
+  valuo: string;
+}
+
+export interface RusticoActual {
+  idx: string;
+  idArancel: string;
+  idCategoria: string;
+  arancel: string;
+  hectareas: string;
+  valuo: string;
+}
+
+export interface RusticoModificarData {
+  clasificaciones: { value: string; label: string }[];
+  categorias: { value: string; label: string }[];
+  actual: RusticoActual;
+}
+
+const RUSTICO_BASE = '/declaracion-jurada/predio/rustico';
+
+function rusticoErrorData(response: Response): Promise<{ error?: string; message?: string }> {
+  return response.json().catch(() => ({}));
+}
+
+/** Grilla de rústicos — sp_MPRpred @buscar=4. */
+export async function getRusticoGridAction(
+  p: RusticoPredioParams,
+): Promise<{ success: true; data: RusticoGridRow[] } | { success: false; error: string }> {
+  try {
+    const params = new URLSearchParams({
+      codigo: p.codigo ?? '',
+      anno: p.anno ?? '',
+      cod_pred: p.codPred ?? '',
+      anexo: p.anexo ?? '',
+      sub_anexo: p.subAnexo ?? '',
+    });
+    const response = await authFetch(`${RUSTICO_BASE}/grid?${params}`);
+    if (!response.ok) {
+      const errorData = await rusticoErrorData(response);
+      return { success: false as const, error: errorData.error ?? errorData.message ?? `Error ${response.status}` };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return { success: false as const, error: result.error ?? 'Error al cargar el autovaluo del terreno.' };
+    }
+    return { success: true as const, data: result.data ?? result };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+/** Crear terreno — sp_MPRpred @buscar=1. */
+export async function crearRusticoAction(
+  p: RusticoPredioParams,
+): Promise<{ success: true } | { success: false; error: string }> {
+  try {
+    const response = await authFetch(`${RUSTICO_BASE}/crear`, {
+      method: 'POST',
+      body: JSON.stringify({
+        codigo: p.codigo,
+        anno: p.anno,
+        cod_pred: p.codPred,
+        anexo: p.anexo,
+        sub_anexo: p.subAnexo,
+      }),
+    });
+    if (!response.ok) {
+      const errorData = await rusticoErrorData(response);
+      return { success: false as const, error: errorData.error ?? errorData.message ?? `Error ${response.status}` };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return { success: false as const, error: result.error ?? 'Error al registrar el terreno.' };
+    }
+    return { success: true as const };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+/** Datos del submodal de edición — sp_MPRpred @buscar=5 (@idx), 6 y 7. */
+export async function getRusticoModificarAction(
+  idpr: string,
+): Promise<{ success: true; data: RusticoModificarData } | { success: false; error: string }> {
+  try {
+    const params = new URLSearchParams({ idpr });
+    const response = await authFetch(`${RUSTICO_BASE}/modificar?${params}`);
+    if (!response.ok) {
+      const errorData = await rusticoErrorData(response);
+      return { success: false as const, error: errorData.error ?? errorData.message ?? `Error ${response.status}` };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return { success: false as const, error: result.error ?? 'Error al cargar el terreno.' };
+    }
+    return { success: true as const, data: result.data ?? result };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+/** Grabar terreno — sp_MPRpred @buscar=2. Devuelve el mensaje del SP. */
+export async function grabarRusticoAction(
+  p: { idx: string; cbClasificacion: string; cbinCategoria: string; txtareaterreno: string },
+): Promise<{ success: true; data: { mensaje: string } } | { success: false; error: string }> {
+  try {
+    const response = await authFetch(`${RUSTICO_BASE}/grabar`, {
+      method: 'POST',
+      body: JSON.stringify(p),
+    });
+    if (!response.ok) {
+      const errorData = await rusticoErrorData(response);
+      return { success: false as const, error: errorData.error ?? errorData.message ?? `Error ${response.status}` };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return { success: false as const, error: result.error ?? 'Error al grabar el terreno.' };
+    }
+    return { success: true as const, data: result.data ?? result };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+/** Eliminar terreno — sp_MPRpred @buscar=3. */
+export async function eliminarRusticoAction(
+  idx: string,
+): Promise<{ success: true } | { success: false; error: string }> {
+  try {
+    const response = await authFetch(`${RUSTICO_BASE}/eliminar`, {
+      method: 'POST',
+      body: JSON.stringify({ idx }),
+    });
+    if (!response.ok) {
+      const errorData = await rusticoErrorData(response);
+      return { success: false as const, error: errorData.error ?? errorData.message ?? `Error ${response.status}` };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return { success: false as const, error: result.error ?? 'Error al eliminar el terreno.' };
+    }
+    return { success: true as const };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+/** Arancel según clasificación + categoría — sp_MPRpred @buscar=8. */
+export async function getRusticoArancelAction(
+  p: { getvalue: string; cbClasificacion: string; cbinCategoria: string },
+): Promise<{ success: true; data: { arancel: string } } | { success: false; error: string }> {
+  try {
+    const response = await authFetch(`${RUSTICO_BASE}/arancel`, {
+      method: 'POST',
+      body: JSON.stringify(p),
+    });
+    if (!response.ok) {
+      const errorData = await rusticoErrorData(response);
+      return { success: false as const, error: errorData.error ?? errorData.message ?? `Error ${response.status}` };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return { success: false as const, error: result.error ?? 'Error al calcular el arancel.' };
+    }
+    return { success: true as const, data: result.data ?? result };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+// ─── Predio Inquilino (modal desde Mantenimiento de Predio) ─
+// Port de AgregarInquilino() / rentas/inquilino.phtml + js_rentas_inquilino.js.
+// Grilla y ABM de inquilinos sobre Rentas.sp_MInquilino (@buscar 1..5).
+
+export interface InquilinoPredioParams {
+  codigo: string;
+  anno: string;
+  codPred: string;
+  anexo: string;
+  subAnexo: string;
+}
+
+export interface InquilinoGridRow {
+  idx: string;
+  codigo: string;
+  nombre: string;
+  areaConstruida: string;
+  /** '1' = activo, '0' = eliminado (fila atenuada). */
+  estado: string;
+  desde: string;
+  hasta: string;
+}
+
+export interface InquilinoActual {
+  idx: string;
+  codigo: string;
+  nombre: string;
+  areaConstruida: string;
+  desde: string;
+  hasta: string;
+}
+
+const INQUILINO_BASE = '/declaracion-jurada/predio/inquilino';
+
+function inquilinoErrorData(response: Response): Promise<{ error?: string; message?: string }> {
+  return response.json().catch(() => ({}));
+}
+
+/** Grilla de inquilinos — sp_MInquilino @buscar=4. */
+export async function getInquilinoGridAction(
+  p: InquilinoPredioParams,
+): Promise<{ success: true; data: InquilinoGridRow[] } | { success: false; error: string }> {
+  try {
+    const params = new URLSearchParams({
+      codigo: p.codigo ?? '',
+      anno: p.anno ?? '',
+      cod_pred: p.codPred ?? '',
+      anexo: p.anexo ?? '',
+      sub_anexo: p.subAnexo ?? '',
+    });
+    const response = await authFetch(`${INQUILINO_BASE}/grid?${params}`);
+    if (!response.ok) {
+      const errorData = await inquilinoErrorData(response);
+      return { success: false as const, error: errorData.error ?? errorData.message ?? `Error ${response.status}` };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return { success: false as const, error: result.error ?? 'Error al cargar los inquilinos.' };
+    }
+    return { success: true as const, data: result.data ?? result };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+/** Crear inquilino — sp_MInquilino @buscar=1. */
+export async function crearInquilinoAction(
+  p: InquilinoPredioParams,
+): Promise<{ success: true } | { success: false; error: string }> {
+  try {
+    const response = await authFetch(`${INQUILINO_BASE}/crear`, {
+      method: 'POST',
+      body: JSON.stringify({
+        codigo: p.codigo,
+        anno: p.anno,
+        cod_pred: p.codPred,
+        anexo: p.anexo,
+        sub_anexo: p.subAnexo,
+      }),
+    });
+    if (!response.ok) {
+      const errorData = await inquilinoErrorData(response);
+      return { success: false as const, error: errorData.error ?? errorData.message ?? `Error ${response.status}` };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return { success: false as const, error: result.error ?? 'Error al registrar el inquilino.' };
+    }
+    return { success: true as const };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+/** Datos del submodal de edición — sp_MInquilino @buscar=5 (@idx). */
+export async function getInquilinoModificarAction(
+  idpr: string,
+): Promise<{ success: true; data: InquilinoActual } | { success: false; error: string }> {
+  try {
+    const params = new URLSearchParams({ idpr });
+    const response = await authFetch(`${INQUILINO_BASE}/modificar?${params}`);
+    if (!response.ok) {
+      const errorData = await inquilinoErrorData(response);
+      return { success: false as const, error: errorData.error ?? errorData.message ?? `Error ${response.status}` };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return { success: false as const, error: result.error ?? 'Error al cargar el inquilino.' };
+    }
+    return { success: true as const, data: result.data ?? result };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+/** Grabar inquilino — sp_MInquilino @buscar=2. Devuelve el mensaje del SP. */
+export async function grabarInquilinoAction(
+  p: { idx: string; txtcodigoin: string; txtareain: string; txtdesde: string; txthasta: string },
+): Promise<{ success: true; data: { mensaje: string } } | { success: false; error: string }> {
+  try {
+    const response = await authFetch(`${INQUILINO_BASE}/grabar`, {
+      method: 'POST',
+      body: JSON.stringify(p),
+    });
+    if (!response.ok) {
+      const errorData = await inquilinoErrorData(response);
+      return { success: false as const, error: errorData.error ?? errorData.message ?? `Error ${response.status}` };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return { success: false as const, error: result.error ?? 'Error al grabar el inquilino.' };
+    }
+    return { success: true as const, data: result.data ?? result };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
+  }
+}
+
+/** Eliminar inquilino — sp_MInquilino @buscar=3. */
+export async function eliminarInquilinoAction(
+  idx: string,
+): Promise<{ success: true } | { success: false; error: string }> {
+  try {
+    const response = await authFetch(`${INQUILINO_BASE}/eliminar`, {
+      method: 'POST',
+      body: JSON.stringify({ idx }),
+    });
+    if (!response.ok) {
+      const errorData = await inquilinoErrorData(response);
+      return { success: false as const, error: errorData.error ?? errorData.message ?? `Error ${response.status}` };
+    }
+    const result = await response.json();
+    if (result?.success === false) {
+      return { success: false as const, error: result.error ?? 'Error al eliminar el inquilino.' };
+    }
+    return { success: true as const };
   } catch (error) {
     return { success: false as const, error: error instanceof Error ? error.message : 'Error de conexión' };
   }

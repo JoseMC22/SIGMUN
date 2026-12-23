@@ -3,6 +3,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser = require('cookie-parser');
 import { json } from 'express';
 import { AppModule } from './app.module';
+import { MemoryResetService } from './utils/memory-reset.service';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -17,6 +18,10 @@ async function bootstrap() {
 
   // Habilitar cookie-parser para manejar JWT en HttpOnly cookies
   app.use(cookieParser());
+
+  // Limpiar todas las variables de memoria antes de iniciar la carga de datos
+  const memoryReset = app.get(MemoryResetService);
+  await memoryReset.resetAll();
 
   if (isProduction) {
     app.set('trust proxy', 1);

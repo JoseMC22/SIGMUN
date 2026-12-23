@@ -2,7 +2,14 @@
 
 import { useState, useEffect } from "react";
 import { X, Loader2, AlertCircle, Printer, Search, FileText } from "lucide-react";
-import { verFraccionamientoAction, resolucionFraccionamientoAction } from "@/actions/papeleta-transito/acciones-infraccion";
+import {
+  verFraccionamientoAction,
+  resolucionFraccionamientoAction,
+  generarResolucionFraccionamientoAction,
+  anularConvenioAction,
+  anularConvenioScAction,
+  reporteTesoreriaFraccionamientoAction,
+} from "@/actions/papeleta-transito/acciones-infraccion";
 
 interface FraccionamientoItem {
   convenio: string;
@@ -118,8 +125,12 @@ export default function VerFraccionamientoModal({ isOpen, codigo, propietarioNom
   const handleBuscarReporteTesoreria = async () => {
     setReporteLoading(true);
     try {
-      // Simulación de búsqueda para el reporte de tesorería
-      setReporteItems([]);
+      const res = await reporteTesoreriaFraccionamientoAction(fechaDesde, fechaHasta, usuarioSelected === "TODOS" ? "" : usuarioSelected);
+      if (res.success && Array.isArray(res.data)) {
+        setReporteItems(res.data);
+      } else {
+        setReporteItems([]);
+      }
     } finally {
       setReporteLoading(false);
     }
@@ -208,7 +219,7 @@ export default function VerFraccionamientoModal({ isOpen, codigo, propietarioNom
                         <td className="px-3 py-2 font-mono font-semibold text-slate-700">{item.convenio}</td>
                         <td className="px-3 py-2 text-slate-600">{item.anio}</td>
                         <td className="px-3 py-2 text-center text-slate-700 font-medium">{item.cuotas}</td>
-                        <td className="px-3 py-2 text-right font-semibold text-slate-800">S/ {item.monto.toFixed(2)}</td>
+                        <td className="px-3 py-2 text-right font-semibold text-slate-800">S/ {(Number(item.monto) || 0).toFixed(2)}</td>
                         <td className="px-3 py-2 text-center">
                           <span className="inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-300/40">
                             {item.estado}
@@ -381,7 +392,11 @@ export default function VerFraccionamientoModal({ isOpen, codigo, propietarioNom
                     {/* Botonera Inferior */}
                     <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200">
                       <button type="button"
-                        onClick={() => alert(`Generando resolución para ${selectedConvenioCode}`)}
+                        onClick={async () => {
+                          if (!codigo || !selectedConvenioCode) return;
+                          const res = await generarResolucionFraccionamientoAction(codigo, selectedConvenioCode);
+                          alert(res.success ? (res.message || "Resolución generada.") : (res.error || "Error al generar resolución."));
+                        }}
                         disabled={
                           (detalleConvenioData?.estadoConvenioCode === '1' && !detalleConvenioData?.nroRecibo?.trim()) ||
                           detalleConvenioData?.estadoConvenioCode === '2' ||
@@ -412,7 +427,12 @@ export default function VerFraccionamientoModal({ isOpen, codigo, propietarioNom
                       </button>
 
                       <button type="button"
-                        onClick={() => alert(`Anular Convenio ${selectedConvenioCode}`)}
+                        onClick={async () => {
+                          if (!codigo || !selectedConvenioCode || !confirm(`¿Seguro que desea anular el convenio ${selectedConvenioCode}?`)) return;
+                          const res = await anularConvenioAction(codigo, selectedConvenioCode);
+                          alert(res.success ? (res.message || "Convenio anulado.") : (res.error || "Error al anular convenio."));
+                          if (res.success) setShowDetalleConvenioModal(false);
+                        }}
                         disabled={detalleConvenioData?.estadoConvenioCode === '3'}
                         className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
                       >
@@ -420,7 +440,12 @@ export default function VerFraccionamientoModal({ isOpen, codigo, propietarioNom
                       </button>
 
                       <button type="button"
-                        onClick={() => alert(`Anular Convenio S/C ${selectedConvenioCode}`)}
+                        onClick={async () => {
+                          if (!codigo || !selectedConvenioCode || !confirm(`¿Seguro que desea anular el convenio S/C ${selectedConvenioCode}?`)) return;
+                          const res = await anularConvenioScAction(codigo, selectedConvenioCode);
+                          alert(res.success ? (res.message || "Convenio S/C anulado.") : (res.error || "Error al anular convenio S/C."));
+                          if (res.success) setShowDetalleConvenioModal(false);
+                        }}
                         disabled={detalleConvenioData?.estadoConvenioCode === '3'}
                         className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
                       >

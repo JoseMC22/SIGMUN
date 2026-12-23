@@ -70,14 +70,23 @@ const EMPTY_FORM: FormState = {
 function ContribuyenteHeader({
   codigo,
   nombreInfractor,
+  numDoc: numDocProp,
+  domicilio: domicilioProp,
 }: {
   codigo: string;
   nombreInfractor?: string;
+  numDoc?: string;
+  domicilio?: string;
 }) {
   const [numDoc, setNumDoc] = useState<string>("-");
   const [domicilio, setDomicilio] = useState<string>("-");
 
   useEffect(() => {
+    if (domicilioProp !== undefined || numDocProp !== undefined) {
+      if (numDocProp !== undefined) setNumDoc(numDocProp || "-");
+      if (domicilioProp !== undefined) setDomicilio(domicilioProp || "-");
+      return;
+    }
     if (codigo) {
       obtenerDatosContribuyenteCostasAction(codigo, "").then(res => {
         if (res.success && res.data) {
@@ -86,7 +95,7 @@ function ContribuyenteHeader({
         }
       }).catch(console.error);
     }
-  }, [codigo]);
+  }, [codigo, numDocProp, domicilioProp]);
 
   return (
     <div className="bg-white border border-slate-200 rounded-md p-3 text-xs shadow-sm">
@@ -552,7 +561,7 @@ function DetailView({
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50">
-        <ContribuyenteHeader codigo={codigo} nombreInfractor={nombreInfractor} />
+        <ContribuyenteHeader codigo={codigo} nombreInfractor={nombreInfractor} domicilio={domicilio} />
 
         {/* Expediente / Año / Período / Observación */}
         <div className="bg-white border border-slate-200 rounded-md p-3 text-xs shadow-sm">

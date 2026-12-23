@@ -293,6 +293,70 @@ export async function resolucionFraccionamientoAction(codigo: string, convenio: 
   }
 }
 
+export async function generarResolucionFraccionamientoAction(codigo: string, convenio: string) {
+  try {
+    const response = await authFetch("/papeleta-transito/acciones/generar-resolucion-fraccionamiento", {
+      method: "POST",
+      body: JSON.stringify({ codigo, convenio }),
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      return { success: false as const, error: err.message ?? `Error ${response.status}` };
+    }
+    return { success: true as const, ...(await response.json()) };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : "Error de conexión" };
+  }
+}
+
+export async function anularConvenioAction(codigo: string, convenio: string) {
+  try {
+    const response = await authFetch("/papeleta-transito/acciones/anular-convenio", {
+      method: "POST",
+      body: JSON.stringify({ codigo, convenio }),
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      return { success: false as const, error: err.message ?? `Error ${response.status}` };
+    }
+    return { success: true as const, ...(await response.json()) };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : "Error de conexión" };
+  }
+}
+
+export async function anularConvenioScAction(codigo: string, convenio: string) {
+  try {
+    const response = await authFetch("/papeleta-transito/acciones/anular-convenio-sc", {
+      method: "POST",
+      body: JSON.stringify({ codigo, convenio }),
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      return { success: false as const, error: err.message ?? `Error ${response.status}` };
+    }
+    return { success: true as const, ...(await response.json()) };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : "Error de conexión" };
+  }
+}
+
+export async function reporteTesoreriaFraccionamientoAction(desde: string, hasta: string, operador: string) {
+  try {
+    const response = await authFetch("/papeleta-transito/acciones/reporte-tesoreria-fraccionamiento", {
+      method: "POST",
+      body: JSON.stringify({ desde, hasta, operador }),
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      return { success: false as const, error: err.message ?? `Error ${response.status}` };
+    }
+    return { success: true as const, ...(await response.json()) };
+  } catch (error) {
+    return { success: false as const, error: error instanceof Error ? error.message : "Error de conexión" };
+  }
+}
+
 // ── Cargar Detalle Infracción ─────────────────────────────
 
 export async function cargarDetalleInfraccionAction(ninfrac: string) {

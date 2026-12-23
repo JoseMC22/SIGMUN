@@ -11,6 +11,8 @@ import {
   FileDown,
   FileSpreadsheet,
   Loader2,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { searchConstanciaExigibilidadAction } from "@/actions/notificaciones/reporte-constancia-exigibilidad";
 import type {
@@ -62,6 +64,8 @@ function formatDateTime(raw: string | number | null): string {
   return `${dd}/${mm}/${yyyy} ${hh}:${min}:${ss}`;
 }
 
+const PAGE_SIZE = 15;
+
 // ── Loading skeleton ─────────────────────────────────────
 
 function TableSkeleton() {
@@ -102,6 +106,7 @@ export default function ReporteConstanciaExigibilidadPage() {
 
   const [data, setData] = useState<ConstanciaExigibilidadRow[]>([]);
   const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -122,6 +127,7 @@ export default function ReporteConstanciaExigibilidadPage() {
   const executeSearch = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setPage(1);
     try {
       const result = await searchConstanciaExigibilidadAction(buildFilters());
       if (result.success) {
@@ -229,6 +235,13 @@ export default function ReporteConstanciaExigibilidadPage() {
   // ── Table ───────────────────────────────────────────────
 
   const headers = data.length > 0 ? Object.keys(data[0]) : [];
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pagedData = data.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const handlePageChange = (nextPage: number) => {
+    if (nextPage < 1 || nextPage > totalPages) return;
+    setPage(nextPage);
+  };
 
   const renderGrid = () => (
     <div className="overflow-hidden rounded-lg border border-slate-200 shadow-sm animate-fade-in">
@@ -244,8 +257,8 @@ export default function ReporteConstanciaExigibilidadPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {data.map((row, idx) => (
-              <tr key={idx} className={`transition hover:bg-slate-50 ${idx % 2 === 0 ? "bg-white" : "bg-slate-50/40"}`}>
+            {pagedData.map((row, idx) => (
+              <tr key={(page - 1) * PAGE_SIZE + idx} className={`transition hover:bg-slate-50 ${idx % 2 === 0 ? "bg-white" : "bg-slate-50/40"}`}>
                 {headers.map((h) => (
                   <td key={h} className="px-2 py-1.5 text-[10px] text-slate-600 truncate">
                     {DATE_TIME_COLS.has(h.toLowerCase())
@@ -260,6 +273,73 @@ export default function ReporteConstanciaExigibilidadPage() {
       </div>
     </div>
   );
+
+  // ── Pagination ──────────────────────────────────────────
+
+  const renderPagination = () => {
+    if (totalPages <= 1) return null;
+
+    const from = (page - 1) * PAGE_SIZE + 1;
+    const to = Math.min(page * PAGE_SIZE, total);
+    const pages: number[] = [];
+    const startPage = Math.max(1, page - 2);
+    const endPage = Math.min(totalPages, page + 2);
+    for (let i = startPage; i <= endPage; i++) {
+      pages.push(i);
+    }
+
+    return (
+      <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-2 shadow-sm" data-testid="reporte-constancia-exigibilidad-pagination">
+        <span className="text-xs text-slate-500">
+          Mostrando{" "}
+          <span className="font-semibold text-slate-700">{from}</span>
+          {" – "}
+          <span className="font-semibold text-slate-700">{to}</span> de{" "}
+          <span className="font-semibold text-slate-700">{total}</span>{" "}
+          resultados
+        </span>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => handlePageChange(page - 1)}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+            aria-label="Anterior"
+          >
+            <ChevronLeft size={13} />
+            Anterior
+          </button>
+
+          {pages.map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => handlePageChange(p)}
+              className={`min-w-[28px] rounded-md px-2 py-1 text-xs font-medium transition ${
+                p === page
+                  ? "bg-sat-cyan text-white shadow-sm"
+                  : "border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-800"
+              }`}
+            >
+              {p}
+            </button>
+          ))}
+
+          <button
+            type="button"
+            disabled={page >= totalPages}
+            onClick={() => handlePageChange(page + 1)}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+            aria-label="Siguiente"
+          >
+            Siguiente
+            <ChevronRight size={13} />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const renderResultsBar = () => (
     <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -370,7 +450,12 @@ export default function ReporteConstanciaExigibilidadPage() {
       {!loading && !error && data.length === 0 && !initialLoading && renderEmptyState()}
 
       {/* Populated grid */}
-      {!loading && !error && data.length > 0 && renderGrid()}
+      {!loading && !error && data.length > 0 && (
+        <div className="space-y-2">
+          {renderGrid()}
+          {renderPagination()}
+        </div>
+      )}
     </div>
   );
 }
