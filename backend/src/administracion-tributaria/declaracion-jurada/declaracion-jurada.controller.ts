@@ -145,6 +145,32 @@ import {
   RestaurarBajaSchema,
   RestaurarBajaDto,
 } from './dto/baja-predio.dto';
+import {
+  RusticoPredioSchema,
+  RusticoIdxSchema,
+  RusticoModificarQuerySchema,
+  RusticoGrabarSchema,
+  RusticoArancelSchema,
+  type RusticoPredioDto,
+  type RusticoIdxDto,
+  type RusticoModificarQueryDto,
+  type RusticoGrabarDto,
+  type RusticoArancelDto,
+  type RusticoGridRow,
+  type RusticoModificarData,
+} from './dto/rustico.dto';
+import {
+  InquilinoPredioSchema,
+  InquilinoIdxSchema,
+  InquilinoModificarQuerySchema,
+  InquilinoGrabarSchema,
+  type InquilinoPredioDto,
+  type InquilinoIdxDto,
+  type InquilinoModificarQueryDto,
+  type InquilinoGrabarDto,
+  type InquilinoGridRow,
+  type InquilinoActual,
+} from './dto/inquilino.dto';
 
 @Controller('declaracion-jurada')
 @UseGuards(JwtAuthGuard)
@@ -2066,6 +2092,390 @@ export class DeclaracionJuradaController {
       return { success: true, data };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Error al registrar la baja del predio.' };
+    }
+  }
+
+  // ═══ Rústico (autovalúo del terreno) — Rentas.sp_MPRpred @buscar 1..8 ═══════════
+
+  @Get('predio/rustico/grid')
+  async getRusticoGrid(
+    @Query() query: unknown,
+  ): Promise<
+    { success: true; data: RusticoGridRow[] } | { success: false; error: string }
+  > {
+    let parsed: RusticoPredioDto;
+    try {
+      parsed = RusticoPredioSchema.parse(query);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      const data = await this.service.getRusticoGrid(parsed);
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Error al consultar los terrenos rústicos.',
+      };
+    }
+  }
+
+  @Post('predio/rustico/crear')
+  async crearRustico(
+    @Body() dto: unknown,
+  ): Promise<{ success: true; data: { ok: true } } | { success: false; error: string }> {
+    let parsed: RusticoPredioDto;
+    try {
+      parsed = RusticoPredioSchema.parse(dto);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      await this.service.crearRustico(parsed);
+      return { success: true, data: { ok: true } };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Error al crear el terreno rústico.',
+      };
+    }
+  }
+
+  @Get('predio/rustico/modificar')
+  async getRusticoModificar(
+    @Query() query: unknown,
+  ): Promise<
+    { success: true; data: RusticoModificarData } | { success: false; error: string }
+  > {
+    let parsed: RusticoModificarQueryDto;
+    try {
+      parsed = RusticoModificarQuerySchema.parse(query);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      const data = await this.service.getRusticoModificar(parsed.idpr);
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Error al cargar el terreno rústico.',
+      };
+    }
+  }
+
+  @Post('predio/rustico/grabar')
+  async grabarRustico(
+    @Body() dto: unknown,
+  ): Promise<{ success: true; data: { mensaje: string } } | { success: false; error: string }> {
+    let parsed: RusticoGrabarDto;
+    try {
+      parsed = RusticoGrabarSchema.parse(dto);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      const mensaje = await this.service.grabarRustico(parsed);
+      return { success: true, data: { mensaje } };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Error al grabar el terreno rústico.',
+      };
+    }
+  }
+
+  @Post('predio/rustico/eliminar')
+  async eliminarRustico(
+    @Body() dto: unknown,
+  ): Promise<{ success: true; data: { ok: true } } | { success: false; error: string }> {
+    let parsed: RusticoIdxDto;
+    try {
+      parsed = RusticoIdxSchema.parse(dto);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      await this.service.eliminarRustico(parsed.idx);
+      return { success: true, data: { ok: true } };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Error al eliminar el terreno rústico.',
+      };
+    }
+  }
+
+  @Post('predio/rustico/arancel')
+  async getRusticoArancel(
+    @Body() dto: unknown,
+  ): Promise<{ success: true; data: { arancel: string } } | { success: false; error: string }> {
+    let parsed: RusticoArancelDto;
+    try {
+      parsed = RusticoArancelSchema.parse(dto);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      const arancel = await this.service.getRusticoArancel(parsed);
+      return { success: true, data: { arancel } };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Error al consultar el arancel del terreno rústico.',
+      };
+    }
+  }
+
+  // ═══ Inquilino (determinación inquilino del predio) — Rentas.sp_MInquilino @buscar 1..5 ══
+
+  @Get('predio/inquilino/grid')
+  async getInquilinoGrid(
+    @Query() query: unknown,
+  ): Promise<
+    { success: true; data: InquilinoGridRow[] } | { success: false; error: string }
+  > {
+    let parsed: InquilinoPredioDto;
+    try {
+      parsed = InquilinoPredioSchema.parse(query);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      const data = await this.service.getInquilinoGrid(parsed);
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Error al consultar los inquilinos.',
+      };
+    }
+  }
+
+  @Post('predio/inquilino/crear')
+  async crearInquilino(
+    @Body() dto: unknown,
+  ): Promise<{ success: true; data: { ok: true } } | { success: false; error: string }> {
+    let parsed: InquilinoPredioDto;
+    try {
+      parsed = InquilinoPredioSchema.parse(dto);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      await this.service.crearInquilino(parsed);
+      return { success: true, data: { ok: true } };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Error al crear el inquilino.',
+      };
+    }
+  }
+
+  @Get('predio/inquilino/modificar')
+  async getInquilinoModificar(
+    @Query() query: unknown,
+  ): Promise<
+    { success: true; data: InquilinoActual } | { success: false; error: string }
+  > {
+    let parsed: InquilinoModificarQueryDto;
+    try {
+      parsed = InquilinoModificarQuerySchema.parse(query);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      const data = await this.service.getInquilinoModificar(parsed.idpr);
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Error al cargar el inquilino.',
+      };
+    }
+  }
+
+  @Post('predio/inquilino/grabar')
+  async grabarInquilino(
+    @Body() dto: unknown,
+    @Req() req: Request & { user?: { username?: string } },
+  ): Promise<{ success: true; data: { mensaje: string } } | { success: false; error: string }> {
+    let parsed: InquilinoGrabarDto;
+    try {
+      parsed = InquilinoGrabarSchema.parse(dto);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      // Legacy grabarinquilinoAction: operador del JWT (mayúsculas) y
+      // estación = IP del request, igual que eliminar-acogimiento.
+      const forwarded = req.headers['x-forwarded-for'];
+      const forwardedIp = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
+        ?.split(',')[0]
+        ?.trim();
+      const estacion = forwardedIp || req.ip || req.socket?.remoteAddress || '';
+      const operador = (req.user?.username || '').toUpperCase();
+      const mensaje = await this.service.grabarInquilino({ ...parsed, operador, estacion });
+      return { success: true, data: { mensaje } };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Error al grabar el inquilino.',
+      };
+    }
+  }
+
+  @Post('predio/inquilino/eliminar')
+  async eliminarInquilino(
+    @Body() dto: unknown,
+  ): Promise<{ success: true; data: { ok: true } } | { success: false; error: string }> {
+    let parsed: InquilinoIdxDto;
+    try {
+      parsed = InquilinoIdxSchema.parse(dto);
+    } catch (error) {
+      if (error instanceof ZodError) {
+        const messages = error.issues.map((issue) => issue.message).join(', ');
+        throw new BadRequestException({
+          success: false,
+          error: messages || 'Datos de entrada inválidos.',
+        });
+      }
+      throw new BadRequestException({
+        success: false,
+        error: 'Datos de entrada inválidos.',
+      });
+    }
+    try {
+      await this.service.eliminarInquilino(parsed.idx);
+      return { success: true, data: { ok: true } };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Error al eliminar el inquilino.',
+      };
     }
   }
 }

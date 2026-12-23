@@ -67,6 +67,19 @@ import {
   HistorialPredioItem,
 } from './dto/declaracion-jurada.types';
 import { EstadoCuentaRecibosDto } from './dto/estado-cuenta-recibos.dto';
+import type {
+  RusticoArancelDto,
+  RusticoGridRow,
+  RusticoGrabarDto,
+  RusticoModificarData,
+  RusticoPredioDto,
+} from './dto/rustico.dto';
+import type {
+  InquilinoActual,
+  InquilinoGrabarDto,
+  InquilinoGridRow,
+  InquilinoPredioDto,
+} from './dto/inquilino.dto';
 import { DeudaConsolidadoDto } from './dto/deuda-consolidado.dto';
 import { GenerarDeudaConceptoDto } from './dto/generar-deuda-concepto.dto';
 import { GenerarDeudaGuardarDto } from './dto/generar-deuda-guardar.dto';
@@ -114,6 +127,8 @@ export class DeclaracionJuradaService {
   private readonly SP_VERBAJA = 'Rentas.sp_Verbaja';
   private readonly SP_LISTA_COMBO = 'Calculo.sp_ListaCombo';
   private readonly SP_BAJASPREDIO = '[Rentas].[BajasPredio]';
+  private readonly SP_MPRPRED = '[Rentas].[sp_MPRpred]';
+  private readonly SP_MINQUILINO = '[Rentas].[sp_MInquilino]';
   private readonly logger = new Logger(DeclaracionJuradaService.name);
 
   constructor(private readonly db: DatabaseService) {}
@@ -329,8 +344,7 @@ export class DeclaracionJuradaService {
 
   // ── Combos Datos Domicilio Fiscal ────────────────────────
 
-  private async getComboByBusc(busc: number): Promise<{ value: string; label: string }[]> {
-    const result = await this.db.executeProcedure<any>(this.SP_MCONTRIBUYENTE, { busc });
+  private async getComboByBusc(busc: number): Promise<{ value: string; label: string }[]> {    const result = await this.db.executeProcedure<any>(this.SP_MCONTRIBUYENTE, { busc });
     return (result.recordset ?? []).map((row: any) => {
       const vals = Object.values(row);
       return {
@@ -3860,6 +3874,27 @@ export class DeclaracionJuradaService {
   }
 
   /**
+   * Map de catálogos combo: dedupe by value (keep first occurrence) y drop
+   * de filas placeholder ("Seleccionar", "[Seleccione]", valor vacío).
+   * Reutilizado por getPredioCombos y el submodal rústico.
+   */
+  private mapComboOptions(recordset: any[] | undefined): PredioComboOption[] {
+    const PLACEHOLDER_LABEL = /^\s*\[?\s*seleccion(?:ar|e)\s*\]?\s*\.{0,3}\s*$/i;
+    const seen = new Set<string>();
+    const out: PredioComboOption[] = [];
+    for (const row of recordset ?? []) {
+      const vals = Object.values(row);
+      const value = String(vals[0] ?? '').trim();
+      const label = String(vals[1] ?? '').trim();
+      if (value === '' || PLACEHOLDER_LABEL.test(label)) continue;
+      if (seen.has(value)) continue;
+      seen.add(value);
+      out.push({ value, label });
+    }
+    return out;
+  }
+
+  /**
    * Combos del formulario de predio — replica los selects que pinta
    * prediosAction del legado:
    *  · rentas.sp_predio @msquery=1..13 (@tipo_predi=1 en 1,2,3,4,5,7,9)
@@ -3869,27 +3904,8 @@ export class DeclaracionJuradaService {
    *  · Rentas.sp_MInstalacion @busc=5 (detalle de instalaciones)
    */
   async getPredioCombos(anno: string): Promise<PredioCombosResult> {
-    // Dedupe by value (keep first occurrence): catalog SPs can return repeated ids
-    // (e.g. '00') and React <option key={o.value}> requires unique values.
-    // Catalog SPs may also include their own placeholder row ("Seleccionar",
-    // "[Seleccione]", or an empty value); the <select> already prepends
-    // "Seleccionar...", so those rows are dropped here to avoid duplicates.
-    const PLACEHOLDER_LABEL = /^\s*\[?\s*seleccion(?:ar|e)\s*\]?\s*\.{0,3}\s*$/i;
-    const map = (recordset: any[] | undefined): PredioComboOption[] => {
-      const seen = new Set<string>();
-      const out: PredioComboOption[] = [];
-      for (const row of recordset ?? []) {
-        const vals = Object.values(row);
-        const value = String(vals[0] ?? '').trim();
-        const label = String(vals[1] ?? '').trim();
-        if (value === '' || PLACEHOLDER_LABEL.test(label)) continue;
-        if (seen.has(value)) continue;
-        seen.add(value);
-        out.push({ value, label });
-      }
-      return out;
-    };
-
+    const map = (recordset: any[] | undefined): PredioComboOption[] =>
+      this.mapComboOptions(recordset);
     const predio = (msquery: number, conTipoPredi: boolean) =>
       this.db.executeProcedure<any>('rentas.sp_predio',
         conTipoPredi ? { msquery, tipo_predi: 1 } : { msquery });
@@ -4005,6 +4021,15 @@ export class DeclaracionJuradaService {
       const raw = row[key];
       if (raw === null || raw === undefined) return '';
       return String(raw).trim();
+    };
+
+    /** Primer valor no vacío entre varios nombres de columna candidatos. */
+    const pick = (...keys: string[]): string => {
+      for (const k of keys) {
+        const v = s(k);
+        if (v) return v;
+      }
+      return '';
     };
 
     /**
@@ -4131,6 +4156,10 @@ export class DeclaracionJuradaService {
       cmbCondicionpredio: s('cond_espe_predio_id'),
       cmbInterior: s('tipo_interior_id'),
       cmbSituacionPredio: s('situacion_predio_id'),
+      // Legacy prediostAction: cmbTipoAdqui=[57], cmbMotivoReg=[58], cmbMotivoDec=[66]
+      cmbTipoAdqui: pick('id_tipoadqui', 'tipo_adqui', 'id_tipo_adqui', 'tipoadqui'),
+      cmbMotivoReg: pick('id_tipo_motivo', 'tipo_motivo', 'motivo_registro', 'id_motivo_reg'),
+      cmbMotivoDec: pick('motivo_declaracion_id', 'motivo_declaracion', 'id_motivo_declaracion'),
       txtNroCond: s('num_condo'),
       txtNroPiso: s('num_pisos'),
       txtAreaTerreno: s('area_terreno'),
@@ -5009,5 +5038,231 @@ export class DeclaracionJuradaService {
         error: `Error al consultar el detalle VT: ${message}`,
       };
     }
+  }
+
+  // ═══ Rústico (autovalúo del terreno) — Rentas.sp_MPRpred @buscar 1..8 ═══
+  // Port del modal legacy rentas/rustico (rusticoAction + sus sub-actions).
+  // El SP no trae el share (.sql): el mapeo posicional sigue al legacy
+  // RentasController (índices del SELECT).
+
+  /**
+   * Grilla de terrenos rústicos del predio — @buscar=4.
+   * Mapeo posicional (legacy gridrusticoAction):
+   *   idx=[10], tierra=[12], catego=[11], arancel=[7], hectaria=[8], valuo=[9].
+   */
+  async getRusticoGrid(p: RusticoPredioDto): Promise<RusticoGridRow[]> {
+    const result = await this.db.executeProcedure<any>(this.SP_MPRPRED, {
+      buscar: 4,
+      codigo: p.codigo,
+      anno: p.anno,
+      cod_pred: p.cod_pred,
+      anexo: p.anexo,
+      sub_anexo: p.sub_anexo,
+    });
+    return (result.recordset ?? []).map((row: any) => {
+      const v = Object.values(row).map((x) => String(x ?? '').trim());
+      const get = (i: number) => v[i] ?? '';
+      return {
+        idx: get(10),
+        tierra: get(12),
+        catego: get(11),
+        arancel: get(7),
+        hectaria: get(8),
+        valuo: get(9),
+      };
+    });
+  }
+
+  /** Agregar terreno rústico — @buscar=1 (legacy crearrusticoAction). */
+  async crearRustico(p: RusticoPredioDto): Promise<void> {
+    await this.db.executeProcedure<any>(this.SP_MPRPRED, {
+      buscar: 1,
+      codigo: p.codigo,
+      anno: p.anno,
+      cod_pred: p.cod_pred,
+      anexo: p.anexo,
+      sub_anexo: p.sub_anexo,
+    });
+  }
+
+  /**
+   * Carga del submodal de edición (legacy modificarrusticoAction):
+   *   @buscar=6 → combos de Clasificación
+   *   @buscar=7 → combos de Categoría
+   *   @buscar=5 + @idx → fila actual del terreno
+   * Mapeo posicional de la fila: idArancel=[5], idCategoria=[6], arancel=[7],
+   * hectareas=[8], valuo=[9].
+   */
+  async getRusticoModificar(idx: string): Promise<RusticoModificarData> {
+    const id = String(idx ?? '').trim();
+    const [claRes, catRes, actRes] = await Promise.all([
+      this.db.executeProcedure<any>(this.SP_MPRPRED, { buscar: 6 }),
+      this.db.executeProcedure<any>(this.SP_MPRPRED, { buscar: 7 }),
+      this.db.executeProcedure<any>(this.SP_MPRPRED, { buscar: 5, idx: id }),
+    ]);
+
+    const row = actRes.recordset?.[0];
+    if (!row) {
+      throw new Error('No se encontró el terreno rústico.');
+    }
+    const v = Object.values(row).map((x) => String(x ?? '').trim());
+    const get = (i: number) => v[i] ?? '';
+
+    return {
+      clasificaciones: this.mapComboOptions(claRes.recordset),
+      categorias: this.mapComboOptions(catRes.recordset),
+      actual: {
+        idx: id,
+        idArancel: get(5),
+        idCategoria: get(6),
+        arancel: get(7),
+        hectareas: get(8),
+        valuo: get(9),
+      },
+    };
+  }
+
+  /**
+   * Grabar terreno rústico — @buscar=2 (legacy grabarrusticoAction).
+   * Las comas del área de terreno se quitan antes de enviarlas al SP y el
+   * mensaje de la primera columna se devuelve tal cual (banner del submodal).
+   */
+  async grabarRustico(p: RusticoGrabarDto): Promise<string> {
+    const result = await this.db.executeProcedure<any>(this.SP_MPRPRED, {
+      buscar: 2,
+      idx: p.idx,
+      id_arancel00: p.cbClasificacion,
+      id_categ00: p.cbinCategoria,
+      hectareas00: p.txtareaterreno.replace(/,/g, ''),
+    });
+    return String(Object.values(result.recordset?.[0] ?? {})[0] ?? '').trim();
+  }
+
+  /** Eliminar terreno rústico — @buscar=3 (legacy eliminarrusticoAction). */
+  async eliminarRustico(idx: string): Promise<void> {
+    await this.db.executeProcedure<any>(this.SP_MPRPRED, {
+      buscar: 3,
+      idx,
+    });
+  }
+
+  /**
+   * Arancel para la combinación clasificación/categoría del terreno —
+   * @buscar=8 (legacy arancelrusticoAction). Devuelve la primera columna.
+   */
+  async getRusticoArancel(p: RusticoArancelDto): Promise<string> {
+    const result = await this.db.executeProcedure<any>(this.SP_MPRPRED, {
+      buscar: 8,
+      idx: p.getvalue,
+      id_arancel00: p.cbClasificacion,
+      id_categ00: p.cbinCategoria,
+    });
+    return String(Object.values(result.recordset?.[0] ?? {})[0] ?? '').trim();
+  }
+
+  // ═══ Inquilino (determinación inquilino del predio) — Rentas.sp_MInquilino @buscar 1..5 ═══
+  // Port del modal legacy inquilino (inquilinoAction + sus sub-actions).
+  // El SP no trae el share (.sql): el mapeo posicional sigue al legacy
+  // RentasController (índices del SELECT).
+
+  /**
+   * Grilla de inquilinos del predio — @buscar=4.
+   * Mapeo posicional (legacy gridinquilinoAction):
+   *   idx=[8], codigo=[5], nombre=[6], areaConstruida=[7], estado=[9],
+   *   desde=[10], hasta=[11].
+   */
+  async getInquilinoGrid(p: InquilinoPredioDto): Promise<InquilinoGridRow[]> {
+    const result = await this.db.executeProcedure<any>(this.SP_MINQUILINO, {
+      buscar: 4,
+      codigo: p.codigo,
+      anno: p.anno,
+      cod_pred: p.cod_pred,
+      anexo: p.anexo,
+      sub_anexo: p.sub_anexo,
+    });
+    return (result.recordset ?? []).map((row: any) => {
+      const v = Object.values(row).map((x) => String(x ?? '').trim());
+      const get = (i: number) => v[i] ?? '';
+      return {
+        idx: get(8),
+        codigo: get(5),
+        nombre: get(6),
+        areaConstruida: get(7),
+        estado: get(9),
+        desde: get(10),
+        hasta: get(11),
+      };
+    });
+  }
+
+  /** Agregar inquilino — @buscar=1 (legacy crearinquilinoAction). */
+  async crearInquilino(p: InquilinoPredioDto): Promise<void> {
+    await this.db.executeProcedure<any>(this.SP_MINQUILINO, {
+      buscar: 1,
+      codigo: p.codigo,
+      anno: p.anno,
+      cod_pred: p.cod_pred,
+      anexo: p.anexo,
+      sub_anexo: p.sub_anexo,
+    });
+  }
+
+  /**
+   * Carga del submodal de edición (legacy modificarinquilinoAction):
+   * @buscar=5 + @idx → fila actual del inquilino.
+   * Mapeo posicional de la fila: codigo=[2], nombre=[3], areaConstruida=[4],
+   * desde=[5], hasta=[6].
+   */
+  async getInquilinoModificar(idx: string): Promise<InquilinoActual> {
+    const result = await this.db.executeProcedure<any>(this.SP_MINQUILINO, {
+      buscar: 5,
+      idx: String(idx ?? '').trim(),
+    });
+
+    const row = result.recordset?.[0];
+    if (!row) {
+      throw new Error('No se encontró el inquilino.');
+    }
+    const v = Object.values(row).map((x) => String(x ?? '').trim());
+    const get = (i: number) => v[i] ?? '';
+
+    return {
+      idx: String(idx ?? '').trim(),
+      codigo: get(2),
+      nombre: get(3),
+      areaConstruida: get(4),
+      desde: get(5),
+      hasta: get(6),
+    };
+  }
+
+  /**
+   * Grabar inquilino — @buscar=2 (legacy grabarinquilinoAction).
+   * Las comas del área construida se quitan antes de enviarlas al SP y el
+   * mensaje de la primera columna se devuelve tal cual (banner del submodal).
+   * Operador/estación derivados en el controller (JWT/IP, como eliminar-acogimiento).
+   */
+  async grabarInquilino(
+    p: InquilinoGrabarDto & { operador: string; estacion: string },
+  ): Promise<string> {
+    const result = await this.db.executeProcedure<any>(this.SP_MINQUILINO, {
+      buscar: 2,
+      idx: p.idx,
+      codigo_inqui: p.txtcodigoin,
+      area_construida: p.txtareain.replace(/,/g, ''),
+      desde: p.txtdesde,
+      hasta: p.txthasta,
+      estacion: p.estacion,
+      operador: p.operador,
+    });
+    return String(Object.values(result.recordset?.[0] ?? {})[0] ?? '').trim();
+  }
+
+  /** Eliminar inquilino — @buscar=3 (legacy eliminarinquilinoAction). */
+  async eliminarInquilino(idx: string): Promise<void> {
+    await this.db.executeProcedure<any>(this.SP_MINQUILINO, {
+      buscar: 3,
+      idx,
+    });
   }
 }
