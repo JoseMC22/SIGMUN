@@ -10,10 +10,6 @@ export interface SpUsuariosRow {
   ROW: number;
 }
 
-export interface SpUsuariosTotal {
-  total: number;
-}
-
 export interface SpAreaRow {
   area: string;
   nombre: string;

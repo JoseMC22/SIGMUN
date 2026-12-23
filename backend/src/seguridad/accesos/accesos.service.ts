@@ -8,8 +8,8 @@ import {
   PaginatedResponse,
   MenuOption,
   SpAccesoRow,
-  SpAccesoTotal,
 } from './dto/accesos.types';
+import { readSpTotal } from '../../common/utils/sp-result';
 
 // ── Pure pagination helper ──
 
@@ -33,7 +33,7 @@ export class AccesosService {
     const { inicio, final } = calculatePaginationParams(page, pageSize);
 
     // Total count (@busc='6' — solo filtros, sin paginación)
-    const totalResult = await this.db.executeProcedure<SpAccesoTotal>(
+    const totalResult = await this.db.executeProcedure<Record<string, number>>(
       '[Acceso].[SP_MAcceso]',
       {
         busc: 6,
@@ -44,8 +44,7 @@ export class AccesosService {
         pantalla: pantalla || '',
       },
     );
-    const totalRow = totalResult.recordset[0];
-    const total = totalRow?.total ?? 0;
+    const total = readSpTotal(totalResult);
 
     // Paginated rows (@busc='5' — filtros + paginación)
     const rowsResult = await this.db.executeProcedure<SpAccesoRow>(
