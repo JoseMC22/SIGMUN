@@ -1,0 +1,89 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException } from '@nestjs/common';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { MultaAdministrativaController } from './multa-administrativa.controller';
+import { MultaAdministrativaService } from './multa-administrativa.service';
+
+describe('MultaAdministrativaController', () => {
+  let controller: MultaAdministrativaController;
+
+  const mockService = {
+    search: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [MultaAdministrativaController],
+      providers: [
+        { provide: MultaAdministrativaService, useValue: mockService },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+
+    controller = module.get<MultaAdministrativaController>(
+      MultaAdministrativaController,
+    );
+  });
+
+  it('parses the body and delegates the search to the service', async () => {
+    const response = {
+      success: true,
+      data: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+      totalPages: 0,
+    };
+    mockService.search.mockResolvedValue(response);
+
+    const result = await controller.search({
+      TipoBusqueda: 'C',
+      Codigo: '0200002',
+    });
+
+    expect(mockService.search).toHaveBeenCalledWith(
+      expect.objectContaining({
+        page: 1,
+        pageSize: 10,
+        TipoBusqueda: 'C',
+        Codigo: '0200002',
+        Paterno: '',
+        Materno: '',
+        Nombres: '',
+        Razon: '',
+        NumDoc: '',
+      }),
+    );
+    expect(result).toBe(response);
+  });
+
+  it('rejects an invalid TipoBusqueda with BadRequestException', () => {
+    expect(() => controller.search({ TipoBusqueda: 'X' })).toThrow(
+      BadRequestException,
+    );
+    expect(mockService.search).not.toHaveBeenCalled();
+  });
+
+  it('rejects pagination values out of range', () => {
+    expect(() =>
+      controller.search({ TipoBusqueda: 'C', pageSize: 500 }),
+    ).toThrow(BadRequestException);
+    expect(() => controller.search({ TipoBusqueda: 'C', page: 0 })).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('rejects unsafe characters in text filters (dynamic SQL in the SP)', () => {
+    expect(() =>
+      controller.search({ TipoBusqueda: 'N', Nombres: "JOSE' OR 1=1 --" }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      controller.search({ TipoBusqueda: 'C', Codigo: '02A0002' }),
+    ).toThrow(BadRequestException);
+    expect(mockService.search).not.toHaveBeenCalled();
+  });
+});

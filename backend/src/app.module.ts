@@ -33,6 +33,7 @@ import { AnularValorModule } from './cobranza/anular-valor/anular-valor.module';
 import { GenerarOpModule } from './cobranza/generar-op/generar-op.module';
 import { AjusteCuentaCorrienteModule } from './cobranza/ajuste-cuenta-corriente/ajuste-cuenta-corriente.module';
 import { MultaTributariaModule } from './cobranza/multa-tributaria/multa-tributaria.module';
+import { MultaAdministrativaModule } from './cobranza/multa-administrativa/multa-administrativa.module';
 import { CertificadoNoAdeudoModule } from './cobranza/certificado-no-adeudo/certificado-no-adeudo.module';
 import { ReporteFraccDetalladoModule } from './cobranza/reporte-fracc-detallado/reporte-fracc-detallado.module';
 import { ReportesModule } from './reportes-gerenciales/reportes-gerenciales.module';
@@ -127,6 +128,8 @@ import { MemoryResetService } from './utils/memory-reset.service';
     AjusteCuentaCorrienteModule,
     // Módulo de cobranza - multas tributarias (busqueda, alta, edicion, baja)
     MultaTributariaModule,
+    // Módulo de cobranza - multa administrativa (indice de contribuyentes)
+    MultaAdministrativaModule,
     // Módulo de cobranza - certificado de no adeudo (fase 1: busqueda de contribuyentes)
     CertificadoNoAdeudoModule,
     // Módulo de reportes gerenciales
