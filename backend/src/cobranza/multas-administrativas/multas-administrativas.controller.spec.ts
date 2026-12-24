@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
+import { PATH_METADATA } from '@nestjs/common/constants';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { MultasAdministrativasController } from './multas-administrativas.controller';
 import { MultasAdministrativasService } from './multas-administrativas.service';
@@ -27,6 +28,18 @@ describe('MultasAdministrativasController', () => {
     controller = module.get<MultasAdministrativasController>(
       MultasAdministrativasController,
     );
+  });
+
+  it('serves both the plural route and the multas-administrativas_in alias', () => {
+    const paths = Reflect.getMetadata(
+      PATH_METADATA,
+      MultasAdministrativasController,
+    ) as string[];
+
+    expect(paths).toEqual([
+      'cobranza/multas-administrativas',
+      'cobranza/multas-administrativas_in',
+    ]);
   });
 
   it('parses the body and delegates the search to the service', async () => {
