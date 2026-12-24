@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import Link from "next/link";
 import {
   Search,
   SearchX,
@@ -20,6 +19,7 @@ import {
   type TipoBusqueda,
 } from "@/actions/cobranza/multas-administrativas";
 import ContribuyenteModal from "@/app/dashboard/administracion-tributaria/declaracion-jurada/contribuyente-modal";
+import MultasAdministrativasModal from "./multas-admin-modal";
 
 /** Registros por página de la grilla (igual que el legacy: 10). */
 const PAGE_SIZE = 10;
@@ -111,6 +111,7 @@ export default function MultasAdministrativasPage() {
   const [editContribuyente, setEditContribuyente] = useState<string | null>(
     null,
   );
+  const [multasCodigo, setMultasCodigo] = useState<string | null>(null);
 
   const buildFilters = useCallback(
     () => ({
@@ -468,14 +469,15 @@ export default function MultasAdministrativasPage() {
                 ))}
                 <td className="px-2 py-1.5">
                   <div className="flex items-center justify-center gap-1">
-                    <Link
-                      href={`/dashboard/cobranza/multas-administrativas/multas?codigo=${encodeURIComponent(row.codigo)}`}
+                    <button
+                      type="button"
+                      onClick={() => setMultasCodigo(row.codigo)}
                       title="Multas Administrativas"
                       aria-label={`Multas administrativas de ${row.codigo}`}
                       className="rounded p-1 text-slate-400 transition hover:bg-sat-cyan/10 hover:text-sat-cyan focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
                     >
                       <ReceiptText size={13} />
-                    </Link>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setEditContribuyente(row.codigo)}
@@ -604,6 +606,13 @@ export default function MultasAdministrativasPage() {
         codigoInicial={editContribuyente ?? undefined}
         onClose={() => setEditContribuyente(null)}
       />
+
+      {multasCodigo && (
+        <MultasAdministrativasModal
+          codigo={multasCodigo}
+          onClose={() => setMultasCodigo(null)}
+        />
+      )}
     </div>
   );
 }

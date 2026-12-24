@@ -1,15 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import {
   AlertCircle,
-  ArrowLeft,
   CheckCircle2,
   Loader2,
   Pencil,
-  Plus,
-  ReceiptText,
   Trash2,
 } from "lucide-react";
 import ConfirmDialog from "@/components/confirm-dialog";
@@ -30,11 +26,32 @@ const money = (value: number) =>
     maximumFractionDigits: 2,
   });
 
+const COLUMNAS = [
+  "#",
+  "Preimp.",
+  "Año",
+  "# Multa",
+  "Fecha",
+  "Infracción",
+  "Monto",
+  "Estado",
+  "Cantidad",
+  "Base",
+  "F. Notificación",
+];
+
 interface Props {
   codigo: string;
+  onClose?: () => void;
 }
 
-export default function MultasAdminClient({ codigo }: Props) {
+/**
+ * Mantenimiento de multas administrativas del contribuyente.
+ * Layout tomado del popup legacy `Multasadmin/index`:
+ * cabecera del contribuyente, banda "Mantenimiento de Multas Administrativas",
+ * grilla con paginador y botones Nuevo / Recibo / Salir.
+ */
+export default function MultasAdminClient({ codigo, onClose }: Props) {
   const [header, setHeader] = useState<MultaAdminContribuyente | null>(null);
   const [rows, setRows] = useState<MultaAdminRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -107,177 +124,173 @@ export default function MultasAdminClient({ codigo }: Props) {
     void loadPage(next);
   };
 
+  const handleSalir = () => {
+    if (onClose) onClose();
+    else window.location.href = "/dashboard/cobranza/multas-administrativas";
+  };
+
+  const handleRecibo = () => {
+    setNotice(
+      "Recibo: la consulta de recibos (cuentacorriente/mostrarrecibos) todavía no está portada.",
+    );
+  };
+
   const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const to = Math.min(page * PAGE_SIZE, total);
 
   return (
-    <div className="space-y-4">
-      <div className="relative overflow-hidden rounded-lg bg-gradient-to-br from-sat-navy via-[#1b2b4a] to-slate-800 px-5 py-4 shadow-sm">
-        <div className="relative flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-white/15 to-white/5 ring-1 ring-white/10 backdrop-blur-sm">
-            <ReceiptText size={18} className="text-white" />
-          </div>
-          <div className="flex-1">
-            <h1 className="font-outfit text-lg font-bold tracking-tight text-white">
-              Multas Administrativas
-            </h1>
-            <p className="font-inter text-xs text-white/60">
-              {codigo || "Sin código"}
-              {header ? ` — ${header.nombre}` : ""}
-              {header?.numDoc ? ` · Doc. ${header.numDoc}` : ""}
-            </p>
-          </div>
-          <Link
-            href="/dashboard/cobranza/multas-administrativas"
-            className="inline-flex items-center gap-1.5 rounded-md border border-white/20 px-3 py-1.5 text-[11px] font-medium text-white/80 transition hover:bg-white/10"
-          >
-            <ArrowLeft size={12} />
-            Volver
-          </Link>
-        </div>
+    <div className="bg-white text-slate-800">
+      {/* Cabecera del contribuyente (legacy: Código / Nro Documento / Nombres) */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-200 px-4 py-3">
+        <label className="flex items-center gap-2 text-[11px] font-bold">
+          Código:
+          <input
+            aria-label="Código"
+            readOnly
+            value={codigo}
+            className="w-[110px] rounded border border-slate-300 bg-[#eef4fb] px-2 py-1 text-[11px] font-bold text-slate-800"
+          />
+        </label>
+        <label className="flex items-center gap-2 text-[11px] font-bold">
+          Nro. Documento:
+          <input
+            aria-label="Nro. Documento"
+            readOnly
+            value={header?.numDoc ?? ""}
+            className="w-[140px] rounded border border-slate-300 bg-[#eef4fb] px-2 py-1 text-[11px]"
+          />
+        </label>
+        <label className="flex flex-1 items-center gap-2 text-[11px] font-bold">
+          Nombres:
+          <input
+            aria-label="Nombres"
+            readOnly
+            value={header?.nombre ?? ""}
+            className="min-w-[180px] flex-1 rounded border border-slate-300 bg-[#eef4fb] px-2 py-1 text-[11px]"
+          />
+        </label>
       </div>
 
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => {
-            setNotice(null);
-            setModal({});
-          }}
-          className="inline-flex items-center gap-1.5 rounded-md bg-sat-cyan px-3.5 py-1.5 text-[11px] font-medium text-white transition hover:bg-cyan-600"
-        >
-          <Plus size={12} />
-          Nuevo
-        </button>
-        {!loading && !error && total > 0 && (
-          <span className="text-xs text-slate-500">
-            Se encontraron{" "}
-            <span className="font-semibold text-slate-700">{total}</span>{" "}
-            {total === 1 ? "multa" : "multas"}
-          </span>
-        )}
-      </div>
-
-      {notice && (
-        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-700">
-          {notice}
+      <div className="space-y-3 p-4">
+        <div className="rounded-t bg-[#5b9bd5] px-3 py-1.5 text-[12px] font-bold text-white">
+          Mantenimiento de Multas Administrativas
         </div>
-      )}
 
-      {!codigo && (
-        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-700">
-          <AlertCircle size={14} />
-          Falta el código del contribuyente en la URL.
-        </div>
-      )}
+        <div className="border border-slate-300">
+          <div className="bg-[#dce9f5] px-2 py-1 text-[11px] font-bold text-[#1f4e79]">
+            Multas Administrativas
+          </div>
 
-      {codigo && loading && (
-        <div className="flex items-center justify-center rounded-lg border border-slate-200 bg-white py-12 text-xs text-slate-500">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          Cargando multas...
-        </div>
-      )}
+          {notice && (
+            <div className="border-b border-slate-200 bg-emerald-50 px-3 py-1.5 text-[10px] text-emerald-700">
+              {notice}
+            </div>
+          )}
 
-      {codigo && !loading && error && (
-        <div className="flex flex-col items-center justify-center rounded-lg border border-red-200 bg-red-50 py-12">
-          <AlertCircle size={24} className="mb-2 text-red-400" />
-          <p className="text-sm font-medium text-red-600">{error}</p>
-          <button
-            type="button"
-            onClick={() => void loadPage(page)}
-            className="mt-3 rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700"
-          >
-            Reintentar
-          </button>
-        </div>
-      )}
-
-      {codigo && !loading && !error && rows.length === 0 && (
-        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-white py-14">
-          <p className="text-sm font-medium text-slate-500">
-            No se encontraron multas administrativas
-          </p>
-        </div>
-      )}
-
-      {codigo && !loading && !error && rows.length > 0 && (
-        <>
-          <div className="animate-fade-in overflow-hidden rounded-lg border border-slate-200 shadow-sm">
-            <div className="overflow-x-auto">
-              <table
-                className="w-full min-w-[1100px] border-collapse"
-                data-testid="multas-admin-grid"
-                role="grid"
+          {error && (
+            <div className="flex items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-600">
+              <span className="flex items-center gap-1.5">
+                <AlertCircle size={13} />
+                {error}
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadPage(page)}
+                className="rounded border border-red-300 bg-white px-2 py-0.5 text-[10px] font-medium"
               >
-                <thead className="bg-gradient-to-r from-sat-navy to-[#1e3050]">
+                Reintentar
+              </button>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table
+              className="w-full min-w-[980px] border-collapse text-[10px]"
+              data-testid="multas-admin-grid"
+              role="grid"
+            >
+              <thead className="bg-[#e8eef5] text-[#1f2937]">
+                <tr>
+                  {COLUMNAS.map((head) => (
+                    <th
+                      key={head}
+                      className="border-b border-r border-slate-300 px-2 py-1.5 text-left font-semibold uppercase"
+                    >
+                      {head}
+                    </th>
+                  ))}
+                  <th
+                    aria-label="Acciones"
+                    className="border-b border-slate-300 px-2 py-1.5"
+                  />
+                </tr>
+              </thead>
+              <tbody>
+                {loading && (
                   <tr>
-                    {[
-                      "#",
-                      "Preimp.",
-                      "Año",
-                      "# Multa",
-                      "Fecha",
-                      "Infracción",
-                      "Monto",
-                      "Estado",
-                      "Cantidad",
-                      "Base",
-                      "F. Notificación",
-                      "Acciones",
-                    ].map((head) => (
-                      <th
-                        key={head}
-                        className={`border-b border-white/5 px-2 py-2 text-[9px] font-semibold uppercase text-white/90 whitespace-nowrap ${
-                          head === "Acciones" ? "text-center" : "text-left"
-                        }`}
-                      >
-                        {head}
-                      </th>
-                    ))}
+                    <td colSpan={COLUMNAS.length + 1} className="py-8 text-center">
+                      <span className="inline-flex items-center gap-2 text-slate-500">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Cargando multas...
+                      </span>
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {rows.map((row, idx) => (
+                )}
+
+                {!loading && !error && rows.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={COLUMNAS.length + 1}
+                      className="py-10 text-center text-slate-500"
+                    >
+                      No se encontraron registros
+                    </td>
+                  </tr>
+                )}
+
+                {!loading &&
+                  !error &&
+                  rows.map((row, idx) => (
                     <tr
                       key={row.numeroMulta}
-                      className={`transition hover:bg-slate-50 ${
-                        idx % 2 === 0 ? "bg-white" : "bg-slate-50/40"
+                      className={`border-b border-slate-200 ${
+                        idx % 2 === 0 ? "bg-white" : "bg-slate-50/60"
                       }`}
                     >
-                      <td className="px-2 py-1.5 font-mono text-[10px] text-slate-400">
+                      <td className="border-r border-slate-100 px-2 py-1.5 text-slate-500">
                         {(page - 1) * PAGE_SIZE + idx + 1}
                       </td>
-                      <td className="px-2 py-1.5 text-[10px] text-slate-600">
+                      <td className="border-r border-slate-100 px-2 py-1.5">
                         {row.preimpreso}
                       </td>
-                      <td className="px-2 py-1.5 text-[10px] text-slate-600">
+                      <td className="border-r border-slate-100 px-2 py-1.5">
                         {row.annoMulta}
                       </td>
-                      <td className="px-2 py-1.5 font-mono text-[10px] text-slate-700">
+                      <td className="border-r border-slate-100 px-2 py-1.5 font-mono">
                         {row.numeroMulta}
                       </td>
-                      <td className="px-2 py-1.5 text-[10px] text-slate-600">
+                      <td className="border-r border-slate-100 px-2 py-1.5">
                         {row.fechaMulta}
                       </td>
-                      <td className="max-w-[220px] truncate px-2 py-1.5 text-[10px] text-slate-600">
+                      <td className="max-w-[200px] truncate border-r border-slate-100 px-2 py-1.5">
                         {row.infraccion}
                       </td>
-                      <td className="px-2 py-1.5 text-right font-mono text-[10px] text-slate-700">
+                      <td className="border-r border-slate-100 px-2 py-1.5 text-right font-mono">
                         {money(row.montoMulta)}
                       </td>
                       <td
-                        className="px-2 py-1.5 text-center text-[10px] text-slate-600"
+                        className="border-r border-slate-100 px-2 py-1.5 text-center"
                         title={row.descripcionEstado}
                       >
                         {row.estado}
                       </td>
-                      <td className="px-2 py-1.5 text-center text-[10px] text-slate-600">
+                      <td className="border-r border-slate-100 px-2 py-1.5 text-center">
                         {row.cantidad}
                       </td>
-                      <td className="px-2 py-1.5 text-right font-mono text-[10px] text-slate-600">
+                      <td className="border-r border-slate-100 px-2 py-1.5 text-right font-mono">
                         {money(row.base)}
                       </td>
-                      <td className="px-2 py-1.5 text-[10px] text-slate-600">
+                      <td className="border-r border-slate-100 px-2 py-1.5">
                         {row.fechaNotificacion}
                       </td>
                       <td className="px-2 py-1.5">
@@ -285,7 +298,7 @@ export default function MultasAdminClient({ codigo }: Props) {
                           {row.eResolucion === "1" && (
                             <span title="Multa con resolución">
                               <CheckCircle2
-                                size={13}
+                                size={12}
                                 className="text-emerald-500"
                               />
                             </span>
@@ -298,65 +311,110 @@ export default function MultasAdminClient({ codigo }: Props) {
                             }}
                             title="Editar Multa Administrativa"
                             aria-label={`Editar multa ${row.numeroMulta}`}
-                            className="rounded p-1 text-slate-400 transition hover:bg-sat-cyan/10 hover:text-sat-cyan focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
+                            className="rounded p-0.5 text-slate-400 transition hover:bg-sat-cyan/10 hover:text-sat-cyan focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
                           >
-                            <Pencil size={13} />
+                            <Pencil size={12} />
                           </button>
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(row)}
                             title="Eliminar Multa Administrativa"
                             aria-label={`Eliminar multa ${row.numeroMulta}`}
-                            className="rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-500 focus:outline-none focus:ring-2 focus:ring-red-300"
+                            className="rounded p-0.5 text-slate-400 transition hover:bg-red-50 hover:text-red-500 focus:outline-none focus:ring-2 focus:ring-red-300"
                           >
-                            <Trash2 size={13} />
+                            <Trash2 size={12} />
                           </button>
                         </div>
                       </td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
+              </tbody>
+            </table>
           </div>
 
-          {totalPages > 1 && (
+          {/* Barra de paginación estilo legacy */}
+          {!error && (
             <div
-              className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-2 shadow-sm"
+              className="flex items-center justify-between border-t border-slate-200 bg-[#eef2f7] px-2 py-1 text-[10px] text-slate-600"
               data-testid="multas-admin-pagination"
             >
-              <span className="text-xs text-slate-500">
-                Mostrando{" "}
-                <span className="font-semibold text-slate-700">{from}</span>
-                {" – "}
-                <span className="font-semibold text-slate-700">{to}</span> de{" "}
-                <span className="font-semibold text-slate-700">{total}</span>{" "}
-                resultados
-              </span>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   disabled={page <= 1}
-                  onClick={() => handlePageChange(page - 1)}
-                  className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 disabled:opacity-40"
-                  aria-label="Anterior"
+                  onClick={() => handlePageChange(1)}
+                  aria-label="Primera página"
+                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 disabled:opacity-40"
                 >
-                  Anterior
+                  «
                 </button>
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => handlePageChange(page - 1)}
+                  aria-label="Anterior"
+                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 disabled:opacity-40"
+                >
+                  ‹
+                </button>
+                <span className="px-1">
+                  Página {totalPages ? page : 0} de {totalPages}
+                </span>
                 <button
                   type="button"
                   disabled={page >= totalPages}
                   onClick={() => handlePageChange(page + 1)}
-                  className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 disabled:opacity-40"
                   aria-label="Siguiente"
+                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 disabled:opacity-40"
                 >
-                  Siguiente
+                  ›
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages}
+                  onClick={() => handlePageChange(totalPages)}
+                  aria-label="Última página"
+                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 disabled:opacity-40"
+                >
+                  »
                 </button>
               </div>
+              <span>
+                {total === 0
+                  ? "No se encontraron registros"
+                  : `Mostrando ${from} - ${to} de ${total}`}
+              </span>
             </div>
           )}
-        </>
-      )}
+        </div>
+
+        <div className="flex items-center gap-2 border border-slate-300 bg-slate-50 px-3 py-2">
+          <button
+            type="button"
+            onClick={() => {
+              setNotice(null);
+              setModal({});
+            }}
+            className="rounded border border-[#7ea6c9] bg-gradient-to-b from-white to-[#dce9f5] px-3 py-1 text-[11px] font-medium text-slate-700 hover:from-[#eef4fb] hover:to-[#c9def2]"
+          >
+            Nuevo
+          </button>
+          <button
+            type="button"
+            onClick={handleRecibo}
+            className="rounded border border-[#7ea6c9] bg-gradient-to-b from-white to-[#dce9f5] px-3 py-1 text-[11px] font-medium text-slate-700 hover:from-[#eef4fb] hover:to-[#c9def2]"
+          >
+            Recibo
+          </button>
+          <button
+            type="button"
+            onClick={handleSalir}
+            className="rounded border border-[#7ea6c9] bg-gradient-to-b from-white to-[#dce9f5] px-3 py-1 text-[11px] font-medium text-slate-700 hover:from-[#eef4fb] hover:to-[#c9def2]"
+          >
+            Salir
+          </button>
+        </div>
+      </div>
 
       {modal && (
         <MultaAdminModal

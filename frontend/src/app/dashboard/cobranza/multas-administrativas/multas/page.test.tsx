@@ -82,8 +82,13 @@ describe("MultasAdminClient", () => {
 
     expect(mockedHeader).toHaveBeenCalledWith("0200002");
     expect(mockedList).toHaveBeenCalledWith("0200002", 1, 10);
+
+    // Cabecera legacy: Codigo / Nro. Documento / Nombres en inputs readonly.
+    expect(screen.getByDisplayValue("0200002")).toBeTruthy();
+    expect(screen.getByDisplayValue("21461856")).toBeTruthy();
+    expect(screen.getByDisplayValue("JOSE GIL MEDRANO CACERES")).toBeTruthy();
     expect(
-      screen.getByText(/JOSE GIL MEDRANO CACERES/),
+      screen.getByText("Mantenimiento de Multas Administrativas"),
     ).toBeTruthy();
 
     const headers = screen
@@ -101,7 +106,7 @@ describe("MultasAdminClient", () => {
       "Cantidad",
       "Base",
       "F. Notificación",
-      "Acciones",
+      "",
     ]);
 
     expect(screen.getByText("197.50")).toBeTruthy();
