@@ -5,6 +5,12 @@ vi.mock("@/actions/cobranza/multas-administrativas", () => ({
   searchMultasAdministrativasAction: vi.fn(),
 }));
 
+vi.mock("./multas-admin-modal", () => ({
+  default: ({ codigo }: { codigo: string }) => (
+    <div data-testid="multas-admin-modal">{codigo}</div>
+  ),
+}));
+
 vi.mock(
   "@/app/dashboard/administracion-tributaria/declaracion-jurada/contribuyente-modal",
   () => ({
@@ -110,11 +116,12 @@ describe("MultasAdministrativasPage", () => {
 
     const fila = screen.getByText("0200002").closest("tr") as HTMLElement;
 
-    const multasLink = within(fila).getByRole("link", {
+    const multasBtn = within(fila).getByRole("button", {
       name: "Multas administrativas de 0200002",
     });
-    expect(multasLink.getAttribute("href")).toBe(
-      "/dashboard/cobranza/multas-administrativas/multas?codigo=0200002",
+    fireEvent.click(multasBtn);
+    expect(screen.getByTestId("multas-admin-modal").textContent).toContain(
+      "0200002",
     );
 
     fireEvent.click(

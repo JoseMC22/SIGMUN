@@ -5,6 +5,11 @@ vi.mock("@/actions/cobranza/multas-administrativas", () => ({
   searchMultasAdministrativasAction: vi.fn(),
 }));
 
+vi.mock(
+  "@/app/dashboard/cobranza/multas-administrativas/multas-admin-modal",
+  () => ({ default: () => null }),
+);
+
 import { searchMultasAdministrativasAction } from "@/actions/cobranza/multas-administrativas";
 import MultasAdministrativasInPage from "./page";
 
