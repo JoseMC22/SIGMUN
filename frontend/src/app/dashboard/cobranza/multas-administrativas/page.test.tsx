@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 
-vi.mock("@/actions/cobranza/multa-administrativa", () => ({
-  searchMultaAdministrativaAction: vi.fn(),
+vi.mock("@/actions/cobranza/multas-administrativas", () => ({
+  searchMultasAdministrativasAction: vi.fn(),
 }));
 
-import { searchMultaAdministrativaAction } from "@/actions/cobranza/multa-administrativa";
-import type { MultaAdministrativaRow } from "@/actions/cobranza/multa-administrativa";
-import MultaAdministrativaPage from "./page";
+import { searchMultasAdministrativasAction } from "@/actions/cobranza/multas-administrativas";
+import type { MultasAdministrativasRow } from "@/actions/cobranza/multas-administrativas";
+import MultasAdministrativasPage from "./page";
 
-const mockedSearch = vi.mocked(searchMultaAdministrativaAction);
+const mockedSearch = vi.mocked(searchMultasAdministrativasAction);
 
-const mockRows: MultaAdministrativaRow[] = [
+const mockRows: MultasAdministrativasRow[] = [
   {
     codigo: "0200002",
     tipoContribuyente: "NATURAL",
@@ -36,7 +36,7 @@ const mockRows: MultaAdministrativaRow[] = [
   },
 ];
 
-function okResponse(overrides: Partial<Awaited<ReturnType<typeof searchMultaAdministrativaAction>>> = {}) {
+function okResponse(overrides: Partial<Awaited<ReturnType<typeof searchMultasAdministrativasAction>>> = {}) {
   return {
     success: true as const,
     data: mockRows,
@@ -48,14 +48,14 @@ function okResponse(overrides: Partial<Awaited<ReturnType<typeof searchMultaAdmi
   };
 }
 
-describe("MultaAdministrativaPage", () => {
+describe("MultasAdministrativasPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockedSearch.mockResolvedValue(okResponse());
   });
 
   it("loads the first page on mount and renders the legacy columns", async () => {
-    render(<MultaAdministrativaPage />);
+    render(<MultasAdministrativasPage />);
 
     await screen.findByText("0200002");
 
@@ -92,10 +92,10 @@ describe("MultaAdministrativaPage", () => {
       okResponse({ total: 25, totalPages: 3 }),
     );
 
-    render(<MultaAdministrativaPage />);
+    render(<MultasAdministrativasPage />);
     await screen.findByText("0200002");
 
-    const pagination = screen.getByTestId("multa-administrativa-pagination");
+    const pagination = screen.getByTestId("multas-administrativas-pagination");
     expect(pagination.textContent?.replace(/\s+/g, " ")).toContain(
       "Mostrando 1 – 10 de 25 resultados",
     );
@@ -113,7 +113,7 @@ describe("MultaAdministrativaPage", () => {
   });
 
   it("switches the criterion to Razón Social and sends tipo R with razon", async () => {
-    render(<MultaAdministrativaPage />);
+    render(<MultasAdministrativasPage />);
     await screen.findByText("0200002");
 
     fireEvent.change(screen.getByLabelText("Tipo Búsqueda"), {
@@ -138,7 +138,7 @@ describe("MultaAdministrativaPage", () => {
   });
 
   it("pads the Código to 7 digits before searching", async () => {
-    render(<MultaAdministrativaPage />);
+    render(<MultasAdministrativasPage />);
     await screen.findByText("0200002");
 
     fireEvent.change(screen.getByLabelText("Código"), {
@@ -162,7 +162,7 @@ describe("MultaAdministrativaPage", () => {
       okResponse({ data: [], total: 0, totalPages: 0 }),
     );
 
-    render(<MultaAdministrativaPage />);
+    render(<MultasAdministrativasPage />);
 
     expect(
       await screen.findByText("No se encontraron contribuyentes"),
@@ -180,7 +180,7 @@ describe("MultaAdministrativaPage", () => {
       error: "Error del servidor",
     });
 
-    render(<MultaAdministrativaPage />);
+    render(<MultasAdministrativasPage />);
 
     expect(await screen.findByText("Error del servidor")).toBeTruthy();
 

@@ -1,12 +1,12 @@
 /// <reference types="jest" />
 
-import { MultaAdministrativaService } from './multa-administrativa.service';
+import { MultasAdministrativasService } from './multas-administrativas.service';
 import { DatabaseService } from '../../database/database.service';
-import { SearchMultaAdministrativaDto } from './dto/search-multa-administrativa.dto';
+import { SearchMultasAdministrativasDto } from './dto/search-multas-administrativas.dto';
 
 const SP = '[Rentas].[sp_Mcontribuyente_MultasAdmin]';
 
-const baseDto: SearchMultaAdministrativaDto = {
+const baseDto: SearchMultasAdministrativasDto = {
   page: 1,
   pageSize: 10,
   TipoBusqueda: 'C',
@@ -18,13 +18,15 @@ const baseDto: SearchMultaAdministrativaDto = {
   NumDoc: '',
 };
 
-describe('MultaAdministrativaService', () => {
-  let service: MultaAdministrativaService;
+describe('MultasAdministrativasService', () => {
+  let service: MultasAdministrativasService;
   let db: { executeProcedure: jest.Mock };
 
   beforeEach(() => {
     db = { executeProcedure: jest.fn() };
-    service = new MultaAdministrativaService(db as unknown as DatabaseService);
+    service = new MultasAdministrativasService(
+      db as unknown as DatabaseService,
+    );
   });
 
   describe('search', () => {

@@ -1,12 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
 import { readSpTotal } from '../../common/utils/sp-result';
-import { SearchMultaAdministrativaDto } from './dto/search-multa-administrativa.dto';
+import { SearchMultasAdministrativasDto } from './dto/search-multas-administrativas.dto';
 import {
-  MultaAdministrativaRow,
-  SearchMultaAdministrativaResult,
+  MultasAdministrativasRow,
+  SearchMultasAdministrativasResult,
   SpMultaAdminRow,
-} from './multa-administrativa.types';
+} from './multas-administrativas.types';
 
 const SP_MULTA_ADMIN = '[Rentas].[sp_Mcontribuyente_MultasAdmin]';
 
@@ -14,14 +14,14 @@ const str = (value: string | number | null | undefined): string =>
   value === null || value === undefined ? '' : String(value).trim();
 
 @Injectable()
-export class MultaAdministrativaService {
-  private readonly logger = new Logger(MultaAdministrativaService.name);
+export class MultasAdministrativasService {
+  private readonly logger = new Logger(MultasAdministrativasService.name);
 
   constructor(private readonly db: DatabaseService) {}
 
   async search(
-    dto: SearchMultaAdministrativaDto,
-  ): Promise<SearchMultaAdministrativaResult> {
+    dto: SearchMultasAdministrativasDto,
+  ): Promise<SearchMultasAdministrativasResult> {
     // El SP concatena estos filtros internamente; aqui solo viajan como
     // parametros y con los limites ya validados por Zod.
     const baseParams = {
@@ -71,7 +71,7 @@ export class MultaAdministrativaService {
       };
     } catch (error) {
       this.logger.error(
-        `[MultaAdministrativa] search error: ${error instanceof Error ? error.message : String(error)}`,
+        `[MultasAdministrativas] search error: ${error instanceof Error ? error.message : String(error)}`,
       );
       return {
         success: false,
@@ -85,7 +85,7 @@ export class MultaAdministrativaService {
     }
   }
 
-  private mapRow(row: SpMultaAdminRow): MultaAdministrativaRow {
+  private mapRow(row: SpMultaAdminRow): MultasAdministrativasRow {
     return {
       codigo: str(row.codigo),
       tipoContribuyente: str(row.tipo_detalle),

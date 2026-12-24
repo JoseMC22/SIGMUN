@@ -12,22 +12,22 @@ import {
   ChevronRight,
 } from "lucide-react";
 import {
-  searchMultaAdministrativaAction,
-  type MultaAdministrativaRow,
+  searchMultasAdministrativasAction,
+  type MultasAdministrativasRow,
   type TipoBusqueda,
-} from "@/actions/cobranza/multa-administrativa";
+} from "@/actions/cobranza/multas-administrativas";
 
 /** Registros por página de la grilla (igual que el legacy: 10). */
 const PAGE_SIZE = 10;
 
-function nombreCompleto(row: MultaAdministrativaRow): string {
+function nombreCompleto(row: MultasAdministrativasRow): string {
   return [row.nombres, row.paterno, row.materno]
     .map((part) => part.trim())
     .filter(Boolean)
     .join(" ");
 }
 
-const COLUMNAS: { header: string; value: (row: MultaAdministrativaRow) => string }[] = [
+const COLUMNAS: { header: string; value: (row: MultasAdministrativasRow) => string }[] = [
   { header: "Código", value: (r) => r.codigo },
   { header: "Tipo Contribuyente", value: (r) => r.tipoContribuyente },
   { header: "Tipo Documento", value: (r) => r.documento },
@@ -87,7 +87,7 @@ function TableSkeleton() {
   );
 }
 
-export default function MultaAdministrativaPage() {
+export default function MultasAdministrativasPage() {
   const [tipo, setTipo] = useState<TipoBusqueda>("C");
   const [codigo, setCodigo] = useState("");
   const [paterno, setPaterno] = useState("");
@@ -96,7 +96,7 @@ export default function MultaAdministrativaPage() {
   const [razon, setRazon] = useState("");
   const [numDoc, setNumDoc] = useState("");
 
-  const [data, setData] = useState<MultaAdministrativaRow[]>([]);
+  const [data, setData] = useState<MultasAdministrativasRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
@@ -123,7 +123,7 @@ export default function MultaAdministrativaPage() {
       setLoading(true);
       setError(null);
       try {
-        const result = await searchMultaAdministrativaAction(
+        const result = await searchMultasAdministrativasAction(
           filtersToUse,
           pageNum,
           PAGE_SIZE,
@@ -360,7 +360,7 @@ export default function MultaAdministrativaPage() {
     return (
       <div
         className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-2 shadow-sm"
-        data-testid="multa-administrativa-pagination"
+        data-testid="multas-administrativas-pagination"
       >
         <span className="text-xs text-slate-500">
           Mostrando <span className="font-semibold text-slate-700">{from}</span>
@@ -417,7 +417,7 @@ export default function MultaAdministrativaPage() {
       <div className="overflow-x-auto">
         <table
           className="w-full min-w-[1000px] border-collapse"
-          data-testid="multa-administrativa-grid"
+          data-testid="multas-administrativas-grid"
           role="grid"
         >
           <thead className="bg-gradient-to-r from-sat-navy to-[#1e3050]">

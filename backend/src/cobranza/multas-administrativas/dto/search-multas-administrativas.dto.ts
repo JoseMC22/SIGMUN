@@ -22,7 +22,7 @@ const SafeNameSchema = z
     'El criterio contiene caracteres no permitidos',
   );
 
-export const SearchMultaAdministrativaSchema = z.object({
+export const SearchMultasAdministrativasSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(10),
   TipoBusqueda: TipoBusquedaMultaAdminSchema,
@@ -48,6 +48,6 @@ export const SearchMultaAdministrativaSchema = z.object({
     .transform((v) => v ?? ''),
 });
 
-export type SearchMultaAdministrativaDto = z.infer<
-  typeof SearchMultaAdministrativaSchema
+export type SearchMultasAdministrativasDto = z.infer<
+  typeof SearchMultasAdministrativasSchema
 >;
