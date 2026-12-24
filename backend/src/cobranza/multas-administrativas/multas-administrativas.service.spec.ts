@@ -433,4 +433,88 @@ describe('MultasAdministrativasService', () => {
       });
     });
   });
+
+  describe('combos de infraccion', () => {
+    const SP_TIPOS = '[dbo].[stpMultas_Qry_Tipo_Infracciones]';
+    const SP_DETALLE = '[dbo].[stpMultas_Qry_Detalle_Tipo_Infracciones]';
+
+    it('returns tipo options as legacy `area:tipo` values', async () => {
+      db.executeProcedure.mockResolvedValue({
+        recordset: [
+          { codigo: '02SAL:1', descripcion: '1 - SALUBRIDAD' },
+          { codigo: '02SAL:2', descripcion: '2 - HIGIENE' },
+        ],
+      });
+
+      const result = await service.getTiposInfraccion({
+        codigoArea: '02SAL',
+        annoArea: '',
+      });
+
+      expect(db.executeProcedure).toHaveBeenCalledWith(SP_TIPOS, {
+        anno_area: '',
+        codigo_area: '02SAL',
+      });
+      expect(result).toEqual([
+        { value: '02SAL:1', label: '1 - SALUBRIDAD' },
+        { value: '02SAL:2', label: '2 - HIGIENE' },
+      ]);
+    });
+
+    it('splits the legacy `area:tipo` value when loading the infraction detail', async () => {
+      db.executeProcedure.mockResolvedValue({
+        recordset: [
+          {
+            codigo: '02SAL:1:101:2:1:15.00',
+            descripcion: '101 - CARECER DEL CARNET DE SANIDAD',
+          },
+        ],
+      });
+
+      const result = await service.getDetalleInfraccion({
+        codigoArea: '02SAL',
+        annoArea: '',
+        tipoInfraccion: '02SAL:1',
+        idTipocontri: '01',
+      });
+
+      expect(db.executeProcedure).toHaveBeenCalledWith(SP_DETALLE, {
+        anno_area: '',
+        codigo_area: '02SAL',
+        tipo_infraccion: 1,
+        id_tipocontri: '01',
+      });
+      expect(result).toEqual([
+        {
+          value: '02SAL:1:101:2:1:15.00',
+          label: '101 - CARECER DEL CARNET DE SANIDAD',
+        },
+      ]);
+    });
+
+    it('accepts a bare numeric tipo and skips the SP for non numeric values', async () => {
+      db.executeProcedure.mockResolvedValue({ recordset: [] });
+
+      await service.getDetalleInfraccion({
+        codigoArea: '02SAL',
+        annoArea: '2011',
+        tipoInfraccion: '2',
+        idTipocontri: '01',
+      });
+      expect(db.executeProcedure).toHaveBeenCalledWith(
+        SP_DETALLE,
+        expect.objectContaining({ tipo_infraccion: 2, anno_area: '2011' }),
+      );
+
+      db.executeProcedure.mockClear();
+      const invalid = await service.getDetalleInfraccion({
+        codigoArea: '02SAL',
+        annoArea: '',
+        tipoInfraccion: 'XYZ',
+        idTipocontri: '01',
+      });
+      expect(invalid).toEqual([]);
+      expect(db.executeProcedure).not.toHaveBeenCalled();
+    });
+  });
 });

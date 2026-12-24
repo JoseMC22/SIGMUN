@@ -58,6 +58,18 @@ function esValorizacion(codigoInfraccion: string): boolean {
   );
 }
 
+/** Compara codigos `area:tipo:cod:adicional:codAplicacion:factor` ignorando formato del factor. */
+function mismoDetalleInfraccion(a: string, b: string): boolean {
+  if (a === b) return true;
+  const pa = a.split(":");
+  const pb = b.split(":");
+  if (pa.length !== pb.length || pa.length < 6) return false;
+  return (
+    pa.slice(0, 5).every((part, i) => part === pb[i]) &&
+    Number(pa[5]) === Number(pb[5])
+  );
+}
+
 export default function MultaAdminModal({
   codigo,
   idTipocontri,
@@ -108,26 +120,34 @@ export default function MultaAdminModal({
   const montoInternamiento = Number(diasInternado || 0) * valorDia;
 
   const cargarTipos = useCallback(
-    async (area: string, anno: string) => {
+    async (area: string, anno: string): Promise<MultaAdminComboOption[]> => {
       const res = await getTiposInfraccionAdminAction(area, anno);
-      setTipos(res.success ? res.data : []);
+      const list = res.success ? res.data : [];
+      setTipos(list);
+      return list;
     },
     [],
   );
 
   const cargarDetalles = useCallback(
-    async (area: string, tipo: string, anno: string) => {
+    async (
+      area: string,
+      tipo: string,
+      anno: string,
+    ): Promise<MultaAdminComboOption[]> => {
       if (!tipo) {
         setDetalles([]);
-        return;
+        return [];
       }
       const res = await getDetalleInfraccionAdminAction(
         area,
-        Number(tipo),
+        tipo,
         anno,
         idTipocontri,
       );
-      setDetalles(res.success ? res.data : []);
+      const list = res.success ? res.data : [];
+      setDetalles(list);
+      return list;
     },
     [idTipocontri],
   );
@@ -157,7 +177,6 @@ export default function MultaAdminModal({
           setPreimpreso(d.preimpreso);
           setAnnoArea(d.annoArea);
           setCodigoArea(d.codigoArea);
-          setTipoInfraccion(d.tipoInfraccion);
           setCantidad(String(d.cantidad || 1));
           setBase(d.base);
           setFactor(d.factor);
@@ -174,16 +193,36 @@ export default function MultaAdminModal({
             setDiasInternado(String(Number(d.base || 0)));
           }
 
+          let detalleValue = `${d.codigoArea}:${d.tipoInfraccion}:${d.codigoInfraccion}:${d.codigoAdicional}:1:${d.factor.toFixed(2)}`;
           if (d.codigoArea) {
-            await cargarTipos(d.codigoArea, d.annoArea);
+            const tipoOptions = await cargarTipos(d.codigoArea, d.annoArea);
             if (d.tipoInfraccion) {
-              await cargarDetalles(d.codigoArea, d.tipoInfraccion, d.annoArea);
+              // Legacy: la opcion de Tipo tiene valor `area:tipo` (ej. 02SAL:1).
+              const tipoValue =
+                tipoOptions.find(
+                  (o) =>
+                    o.value === d.tipoInfraccion ||
+                    o.value.endsWith(`:${d.tipoInfraccion}`),
+                )?.value ??
+                (d.tipoInfraccion.includes(":")
+                  ? d.tipoInfraccion
+                  : `${d.codigoArea}:${d.tipoInfraccion}`);
+              setTipoInfraccion(tipoValue);
+              const detalleOptions = await cargarDetalles(
+                d.codigoArea,
+                tipoValue,
+                d.annoArea,
+              );
+              const match = detalleOptions.find(
+                (o) =>
+                  o.value === detalleValue ||
+                  mismoDetalleInfraccion(o.value, detalleValue),
+              );
+              if (match) detalleValue = match.value;
             }
           }
           if (cancelled) return;
-          setCodigoInfraccion(
-            `${d.codigoArea}:${d.tipoInfraccion}:${d.codigoInfraccion}:${d.codigoAdicional}:1:${d.factor}`,
-          );
+          setCodigoInfraccion(detalleValue);
         } else {
           setError(det.error);
         }
@@ -217,7 +256,9 @@ export default function MultaAdminModal({
   // En edicion, si el detalle no matchea exactamente (p.ej. factor 5 vs 5.00)
   // se agrega la opcion sintetica para que el select muestre la infraccion.
   const detallesConSeleccion =
-    esEdicion && codigoInfraccion && !detalles.some((o) => o.value === codigoInfraccion)
+    esEdicion &&
+    codigoInfraccion &&
+    !detalles.some((o) => mismoDetalleInfraccion(o.value, codigoInfraccion))
       ? [
           { value: codigoInfraccion, label: codigoInfraccion },
           ...detalles,

@@ -19,6 +19,7 @@ vi.mock("@/lib/api", () => ({
 import {
   getCombosMultaAdminAction,
   getDetalleInfraccionAdminAction,
+  getDetalleMultaAdminAction,
   getTiposInfraccionAdminAction,
   getUitAdminAction,
   grabarMultaAdminAction,
@@ -28,6 +29,7 @@ import MultaAdminModal from "./multa-admin-modal";
 const mockedCombos = vi.mocked(getCombosMultaAdminAction);
 const mockedTipos = vi.mocked(getTiposInfraccionAdminAction);
 const mockedDetalleInf = vi.mocked(getDetalleInfraccionAdminAction);
+const mockedDetalleMulta = vi.mocked(getDetalleMultaAdminAction);
 const mockedUit = vi.mocked(getUitAdminAction);
 const mockedGrabar = vi.mocked(grabarMultaAdminAction);
 
@@ -97,6 +99,13 @@ describe("MultaAdminModal", () => {
     await screen.findByRole("option", {
       name: "101 - CARECER DEL CARNET DE SANIDAD",
     });
+    // El valor legacy `area:tipo` viaja tal cual al endpoint de detalle.
+    expect(mockedDetalleInf).toHaveBeenCalledWith(
+      "02SAL",
+      "02SAL:1",
+      "",
+      "01",
+    );
     fireEvent.change(screen.getByLabelText("Detalle"), {
       target: { value: "02SAL:1:101:2:1:5.00" },
     });
@@ -129,6 +138,77 @@ describe("MultaAdminModal", () => {
       }),
     );
     expect(onSaved).toHaveBeenCalled();
+  });
+
+  it("selects the saved tipo and infraccion options when editing", async () => {
+    mockedDetalleMulta.mockResolvedValue({
+      success: true,
+      data: {
+        codigo: "0200002",
+        preimpreso: "T001",
+        annoMulta: "2016",
+        numeroMulta: "0000037944",
+        fechaMulta: "21/04/2016",
+        annoArea: "2011",
+        codigoArea: "02SAL",
+        tipoInfraccion: "1",
+        codigoInfraccion: "101",
+        codigoAdicional: "2",
+        montoMulta: 197.5,
+        antecedente: "",
+        numeroNotificacion: "",
+        estado: "2",
+        numeroRecibo: "",
+        cantidad: 1,
+        codigoAutoridadMunicipal: "1",
+        base: 3950,
+        factor: 15,
+        fechaNotificacion: "",
+        glosa: "",
+        eResolucion: "",
+        fechaNotificacionResolucion: "",
+        nResolucion: "",
+        glosaNotificacion: "",
+        vehiculo: "",
+      },
+    });
+    mockedDetalleInf.mockResolvedValue({
+      success: true,
+      data: [
+        {
+          value: "02SAL:1:101:2:1:15.00",
+          label: "101 - CARECER DEL CARNET DE SANIDAD",
+        },
+      ],
+    });
+
+    render(
+      <MultaAdminModal
+        codigo="0200002"
+        idTipocontri="01"
+        numeroMulta="0000037944"
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await waitLoaded();
+
+    await waitFor(() => {
+      expect(mockedDetalleInf).toHaveBeenCalledWith(
+        "02SAL",
+        "02SAL:1",
+        "2011",
+        "01",
+      );
+    });
+    expect(
+      (screen.getByLabelText("Tipo") as HTMLSelectElement).value,
+    ).toBe("02SAL:1");
+    await waitFor(() => {
+      expect(
+        (screen.getByLabelText("Detalle") as HTMLSelectElement).value,
+      ).toBe("02SAL:1:101:2:1:15.00");
+    });
   });
 
   it("saves the guardiania flow with the special infraccion constants", async () => {

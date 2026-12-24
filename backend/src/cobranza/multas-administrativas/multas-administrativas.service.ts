@@ -271,12 +271,23 @@ export class MultasAdministrativasService {
   async getDetalleInfraccion(
     dto: DetalleInfraccionDto,
   ): Promise<MultaAdminComboOption[]> {
+    // Legacy selecttipoAction: el valor del combo Tipo llega como `area:tipo`
+    // (ej. 02SAL:1) y se envia @codigo_area / @tipo_infraccion por separado.
+    const hasArea = dto.tipoInfraccion.includes(':');
+    const [areaFromValue, tipoPart] = hasArea
+      ? dto.tipoInfraccion.split(':')
+      : [undefined, dto.tipoInfraccion];
+    const codigoArea = areaFromValue || dto.codigoArea;
+    const tipoInfraccion = Number(tipoPart);
+    if (!Number.isInteger(tipoInfraccion) || tipoInfraccion < 0) {
+      return [];
+    }
     const result = await this.db.executeProcedure<Record<string, unknown>>(
       SP_DETALLE_INFRACCION,
       {
         anno_area: dto.annoArea,
-        codigo_area: dto.codigoArea,
-        tipo_infraccion: dto.tipoInfraccion,
+        codigo_area: codigoArea,
+        tipo_infraccion: tipoInfraccion,
         id_tipocontri: dto.idTipocontri,
       },
     );

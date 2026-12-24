@@ -286,7 +286,7 @@ export async function getTiposInfraccionAdminAction(
 
 export async function getDetalleInfraccionAdminAction(
   codigoArea: string,
-  tipoInfraccion: number,
+  tipoInfraccion: string,
   annoArea = "",
   idTipocontri = "",
 ): Promise<

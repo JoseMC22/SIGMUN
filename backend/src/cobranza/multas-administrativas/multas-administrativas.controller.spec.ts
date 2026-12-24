@@ -10,6 +10,7 @@ describe('MultasAdministrativasController', () => {
 
   const mockService = {
     search: jest.fn(),
+    getDetalleInfraccion: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -98,5 +99,24 @@ describe('MultasAdministrativasController', () => {
       controller.search({ TipoBusqueda: 'C', Codigo: '02A0002' }),
     ).toThrow(BadRequestException);
     expect(mockService.search).not.toHaveBeenCalled();
+  });
+
+  it('accepts the legacy area:tipo option value in detalle-infraccion', async () => {
+    mockService.getDetalleInfraccion.mockResolvedValue([]);
+
+    const result = await controller.detalleInfraccion({
+      codigoArea: '02SAL',
+      annoArea: '',
+      tipoInfraccion: '02SAL:1',
+      idTipocontri: '01',
+    });
+
+    expect(mockService.getDetalleInfraccion).toHaveBeenCalledWith({
+      codigoArea: '02SAL',
+      annoArea: '',
+      tipoInfraccion: '02SAL:1',
+      idTipocontri: '01',
+    });
+    expect(result).toEqual([]);
   });
 });
