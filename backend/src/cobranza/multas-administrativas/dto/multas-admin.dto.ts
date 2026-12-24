@@ -35,7 +35,15 @@ export const TiposInfraccionSchema = z.object({
 export type TiposInfraccionDto = z.infer<typeof TiposInfraccionSchema>;
 
 export const DetalleInfraccionSchema = TiposInfraccionSchema.extend({
-  tipoInfraccion: z.coerce.number().int().min(0),
+  /**
+   * Legacy: el combo Tipo entrega `area:tipo` (ej. `02SAL:1`); tambien se
+   * acepta el tipo solo (`1`). El servicio extrae la parte numerica y el
+   * area cuando vienen en el valor.
+   */
+  tipoInfraccion: z
+    .union([z.string(), z.number()])
+    .transform((v) => String(v).trim())
+    .refine((v) => v.length > 0, 'Seleccione el tipo de infraccion'),
   idTipocontri: z.string().trim().max(2).optional().default(''),
 });
 export type DetalleInfraccionDto = z.infer<typeof DetalleInfraccionSchema>;
