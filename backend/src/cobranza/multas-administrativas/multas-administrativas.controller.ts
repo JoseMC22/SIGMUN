@@ -23,7 +23,10 @@ function parse<S extends z.ZodTypeAny>(schema: S, value: unknown): z.infer<S> {
   return result.data as z.infer<S>;
 }
 
-@Controller('cobranza/multas-administrativas')
+@Controller([
+  'cobranza/multas-administrativas',
+  'cobranza/multas-administrativas_in',
+])
 @UseGuards(JwtAuthGuard)
 export class MultasAdministrativasController {
   constructor(private readonly service: MultasAdministrativasService) {}
