@@ -1,11 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { MultaAdministrativaController } from './multa-administrativa.controller';
-import { MultaAdministrativaService } from './multa-administrativa.service';
+import { MultasAdministrativasController } from './multas-administrativas.controller';
+import { MultasAdministrativasService } from './multas-administrativas.service';
 
-describe('MultaAdministrativaController', () => {
-  let controller: MultaAdministrativaController;
+describe('MultasAdministrativasController', () => {
+  let controller: MultasAdministrativasController;
 
   const mockService = {
     search: jest.fn(),
@@ -15,17 +15,17 @@ describe('MultaAdministrativaController', () => {
     jest.clearAllMocks();
 
     const module: TestingModule = await Test.createTestingModule({
-      controllers: [MultaAdministrativaController],
+      controllers: [MultasAdministrativasController],
       providers: [
-        { provide: MultaAdministrativaService, useValue: mockService },
+        { provide: MultasAdministrativasService, useValue: mockService },
       ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: () => true })
       .compile();
 
-    controller = module.get<MultaAdministrativaController>(
-      MultaAdministrativaController,
+    controller = module.get<MultasAdministrativasController>(
+      MultasAdministrativasController,
     );
   });
 

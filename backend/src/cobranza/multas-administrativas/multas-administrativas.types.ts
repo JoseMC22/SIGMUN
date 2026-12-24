@@ -1,5 +1,5 @@
 /**
- * Contratos del modulo cobranza/multa-administrativa.
+ * Contratos del modulo cobranza/multas-administrativas.
  *
  * Origen legacy: mantcontrimultaadmin/index.
  * Fuente de datos: Rentas.sp_Mcontribuyente_MultasAdmin @busc=5 (pagina) y
@@ -23,7 +23,7 @@ export interface SpMultaAdminRow {
 }
 
 /** Fila que expone la API. */
-export interface MultaAdministrativaRow {
+export interface MultasAdministrativasRow {
   codigo: string;
   tipoContribuyente: string;
   documento: string;
@@ -37,9 +37,9 @@ export interface MultaAdministrativaRow {
   multaAdmin: string;
 }
 
-export interface SearchMultaAdministrativaResult {
+export interface SearchMultasAdministrativasResult {
   success: boolean;
-  data: MultaAdministrativaRow[];
+  data: MultasAdministrativasRow[];
   total: number;
   page: number;
   pageSize: number;

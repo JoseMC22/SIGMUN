@@ -19,11 +19,11 @@ async function authFetch(path: string, options?: RequestInit) {
   return fetch(`${API_BASE}${path}`, { ...options, headers });
 }
 
-const BASE = "/cobranza/multa-administrativa";
+const BASE = "/cobranza/multas-administrativas";
 
 export type TipoBusqueda = "C" | "N" | "R" | "D";
 
-export interface MultaAdministrativaRow {
+export interface MultasAdministrativasRow {
   codigo: string;
   tipoContribuyente: string;
   documento: string;
@@ -35,7 +35,7 @@ export interface MultaAdministrativaRow {
   multaAdmin: string;
 }
 
-export interface SearchMultaAdministrativaFilters {
+export interface SearchMultasAdministrativasFilters {
   tipo: TipoBusqueda;
   codigo?: string;
   paterno?: string;
@@ -45,9 +45,9 @@ export interface SearchMultaAdministrativaFilters {
   numDoc?: string;
 }
 
-export interface SearchMultaAdministrativaResult {
+export interface SearchMultasAdministrativasResult {
   success: boolean;
-  data: MultaAdministrativaRow[];
+  data: MultasAdministrativasRow[];
   total: number;
   page: number;
   pageSize: number;
@@ -55,11 +55,11 @@ export interface SearchMultaAdministrativaResult {
   error?: string;
 }
 
-export async function searchMultaAdministrativaAction(
-  filters: SearchMultaAdministrativaFilters,
+export async function searchMultasAdministrativasAction(
+  filters: SearchMultasAdministrativasFilters,
   page = 1,
   pageSize = 10,
-): Promise<SearchMultaAdministrativaResult> {
+): Promise<SearchMultasAdministrativasResult> {
   try {
     const response = await authFetch(`${BASE}/search`, {
       method: "POST",
