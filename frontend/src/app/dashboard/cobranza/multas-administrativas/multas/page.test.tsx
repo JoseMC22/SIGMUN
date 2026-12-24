@@ -106,7 +106,7 @@ describe("MultasAdminClient", () => {
       "Cantidad",
       "Base",
       "F. Notificación",
-      "",
+      "Acciones",
     ]);
 
     expect(screen.getByText("197.50")).toBeTruthy();
