@@ -1,15 +1,17 @@
-import { NotImplementedScreen } from "@/presentation/components/not-implemented-screen";
+import MultasAdminClient from "./multas-admin-client";
+
+interface PageProps {
+  searchParams: Promise<{ codigo?: string }>;
+}
 
 /**
- * Destino del icono "Multas Administrativas" del índice
- * (legacy `Multasadmin/index?codigo=...`). Se reemplazará cuando se porte
- * el mantenimiento de multas administrativas del contribuyente.
+ * Mantenimiento de multas administrativas de un contribuyente.
+ * Origen legacy: MultasadminController/index + editar (abierto desde el
+ * icono "Multas Administrativas" del índice).
  */
-export default function MultasAdministrativasContribuyentePage() {
-  return (
-    <NotImplementedScreen
-      title="Multas Administrativas"
-      description="El mantenimiento de multas administrativas del contribuyente todavía no está implementado."
-    />
-  );
+export default async function MultasAdministrativasContribuyentePage({
+  searchParams,
+}: PageProps) {
+  const params = await searchParams;
+  return <MultasAdminClient codigo={(params.codigo ?? "").trim()} />;
 }
