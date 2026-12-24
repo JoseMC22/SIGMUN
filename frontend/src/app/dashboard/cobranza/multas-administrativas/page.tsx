@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import {
   Search,
   SearchX,
@@ -10,12 +11,15 @@ import {
   LayoutGrid,
   ChevronLeft,
   ChevronRight,
+  Pencil,
+  ReceiptText,
 } from "lucide-react";
 import {
   searchMultasAdministrativasAction,
   type MultasAdministrativasRow,
   type TipoBusqueda,
 } from "@/actions/cobranza/multas-administrativas";
+import ContribuyenteModal from "@/app/dashboard/administracion-tributaria/declaracion-jurada/contribuyente-modal";
 
 /** Registros por página de la grilla (igual que el legacy: 10). */
 const PAGE_SIZE = 10;
@@ -103,6 +107,10 @@ export default function MultasAdministrativasPage() {
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Contribuyente que se abre en el modal de edición (icono del legacy "Editar Contribuyente").
+  const [editContribuyente, setEditContribuyente] = useState<string | null>(
+    null,
+  );
 
   const buildFilters = useCallback(
     () => ({
@@ -416,7 +424,7 @@ export default function MultasAdministrativasPage() {
     <div className="animate-fade-in overflow-hidden rounded-lg border border-slate-200 shadow-sm">
       <div className="overflow-x-auto">
         <table
-          className="w-full min-w-[1000px] border-collapse"
+          className="w-full min-w-[1100px] border-collapse"
           data-testid="multas-administrativas-grid"
           role="grid"
         >
@@ -433,6 +441,9 @@ export default function MultasAdministrativasPage() {
                   {col.header}
                 </th>
               ))}
+              <th className="border-b border-white/5 px-2 py-2 text-center text-[9px] font-semibold uppercase text-white/90 whitespace-nowrap">
+                Acciones
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -455,6 +466,27 @@ export default function MultasAdministrativasPage() {
                     {col.value(row)}
                   </td>
                 ))}
+                <td className="px-2 py-1.5">
+                  <div className="flex items-center justify-center gap-1">
+                    <Link
+                      href={`/dashboard/cobranza/multas-administrativas/multas?codigo=${encodeURIComponent(row.codigo)}`}
+                      title="Multas Administrativas"
+                      aria-label={`Multas administrativas de ${row.codigo}`}
+                      className="rounded p-1 text-slate-400 transition hover:bg-sat-cyan/10 hover:text-sat-cyan focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
+                    >
+                      <ReceiptText size={13} />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setEditContribuyente(row.codigo)}
+                      title="Editar Contribuyente"
+                      aria-label={`Editar contribuyente ${row.codigo}`}
+                      className="rounded p-1 text-slate-400 transition hover:bg-sat-cyan/10 hover:text-sat-cyan focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
+                    >
+                      <Pencil size={13} />
+                    </button>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -566,6 +598,12 @@ export default function MultasAdministrativasPage() {
           {renderPagination()}
         </>
       )}
+
+      <ContribuyenteModal
+        isOpen={editContribuyente !== null}
+        codigoInicial={editContribuyente ?? undefined}
+        onClose={() => setEditContribuyente(null)}
+      />
     </div>
   );
 }

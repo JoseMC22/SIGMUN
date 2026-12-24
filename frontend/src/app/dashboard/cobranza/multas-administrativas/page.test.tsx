@@ -5,6 +5,22 @@ vi.mock("@/actions/cobranza/multas-administrativas", () => ({
   searchMultasAdministrativasAction: vi.fn(),
 }));
 
+vi.mock(
+  "@/app/dashboard/administracion-tributaria/declaracion-jurada/contribuyente-modal",
+  () => ({
+    default: ({
+      isOpen,
+      codigoInicial,
+    }: {
+      isOpen: boolean;
+      codigoInicial?: string;
+    }) =>
+      isOpen ? (
+        <div data-testid="contribuyente-modal">{codigoInicial}</div>
+      ) : null,
+  }),
+);
+
 import { searchMultasAdministrativasAction } from "@/actions/cobranza/multas-administrativas";
 import type { MultasAdministrativasRow } from "@/actions/cobranza/multas-administrativas";
 import MultasAdministrativasPage from "./page";
@@ -75,6 +91,7 @@ describe("MultasAdministrativasPage", () => {
       "Apellidos Nombres/Razón Social",
       "Predios",
       "Multa Admin",
+      "Acciones",
     ]);
 
     expect(screen.getByText("JOSE GIL MEDRANO CACERES")).toBeTruthy();
@@ -85,6 +102,30 @@ describe("MultasAdministrativasPage", () => {
     const fila = screen.getByText("0200002").closest("tr");
     expect(within(fila as HTMLElement).getByText("DNI")).toBeTruthy();
     expect(within(fila as HTMLElement).getByText("21461856")).toBeTruthy();
+  });
+
+  it("shows the two legacy action icons: multas administrativas and editar contribuyente", async () => {
+    render(<MultasAdministrativasPage />);
+    await screen.findByText("0200002");
+
+    const fila = screen.getByText("0200002").closest("tr") as HTMLElement;
+
+    const multasLink = within(fila).getByRole("link", {
+      name: "Multas administrativas de 0200002",
+    });
+    expect(multasLink.getAttribute("href")).toBe(
+      "/dashboard/cobranza/multas-administrativas/multas?codigo=0200002",
+    );
+
+    fireEvent.click(
+      within(fila).getByRole("button", {
+        name: "Editar contribuyente 0200002",
+      }),
+    );
+
+    expect(screen.getByTestId("contribuyente-modal").textContent).toContain(
+      "0200002",
+    );
   });
 
   it("paginates 10 rows per page and requests the next page", async () => {
