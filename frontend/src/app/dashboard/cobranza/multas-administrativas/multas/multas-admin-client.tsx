@@ -6,6 +6,9 @@ import {
   CheckCircle2,
   Loader2,
   Pencil,
+  Plus,
+  ReceiptText,
+  SearchX,
   Trash2,
 } from "lucide-react";
 import ConfirmDialog from "@/components/confirm-dialog";
@@ -40,6 +43,13 @@ const COLUMNAS = [
   "F. Notificación",
 ];
 
+const NUMERIC_COLUMNS = new Set(["Monto", "Base"]);
+
+const labelCls =
+  "block text-[9px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5 leading-none";
+const readOnlyCls =
+  "w-full rounded-md border border-slate-300 bg-slate-50 px-2 py-1.5 text-[11px] text-slate-700 focus:outline-none";
+
 interface Props {
   codigo: string;
   onClose?: () => void;
@@ -47,9 +57,8 @@ interface Props {
 
 /**
  * Mantenimiento de multas administrativas del contribuyente.
- * Layout tomado del popup legacy `Multasadmin/index`:
- * cabecera del contribuyente, banda "Mantenimiento de Multas Administrativas",
- * grilla con paginador y botones Nuevo / Recibo / Salir.
+ * Misma estructura funcional del popup legacy `Multasadmin/index`, usando los
+ * componentes visuales del sistema (tokens SAT, labels e inputs estándar).
  */
 export default function MultasAdminClient({ codigo, onClose }: Props) {
   const [header, setHeader] = useState<MultaAdminContribuyente | null>(null);
@@ -139,50 +148,61 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
   const to = Math.min(page * PAGE_SIZE, total);
 
   return (
-    <div className="bg-white text-slate-800">
-      {/* Cabecera del contribuyente (legacy: Código / Nro Documento / Nombres) */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-200 px-4 py-3">
-        <label className="flex items-center gap-2 text-[11px] font-bold">
-          Código:
+    <div className="bg-white font-inter text-slate-800">
+      {/* Cabecera del contribuyente */}
+      <div className="grid grid-cols-1 gap-2 border-b border-slate-100 px-4 py-3 md:grid-cols-12 md:items-end">
+        <div className="md:col-span-2">
+          <label htmlFor="multasCodigo" className={labelCls}>
+            Código
+          </label>
           <input
-            aria-label="Código"
+            id="multasCodigo"
             readOnly
             value={codigo}
-            className="w-[110px] rounded border border-slate-300 bg-[#eef4fb] px-2 py-1 text-[11px] font-bold text-slate-800"
+            className={readOnlyCls}
           />
-        </label>
-        <label className="flex items-center gap-2 text-[11px] font-bold">
-          Nro. Documento:
+        </div>
+        <div className="md:col-span-3">
+          <label htmlFor="multasNumDoc" className={labelCls}>
+            Nro. Documento
+          </label>
           <input
-            aria-label="Nro. Documento"
+            id="multasNumDoc"
             readOnly
             value={header?.numDoc ?? ""}
-            className="w-[140px] rounded border border-slate-300 bg-[#eef4fb] px-2 py-1 text-[11px]"
+            className={readOnlyCls}
           />
-        </label>
-        <label className="flex flex-1 items-center gap-2 text-[11px] font-bold">
-          Nombres:
+        </div>
+        <div className="md:col-span-7">
+          <label htmlFor="multasNombres" className={labelCls}>
+            Nombres
+          </label>
           <input
-            aria-label="Nombres"
+            id="multasNombres"
             readOnly
             value={header?.nombre ?? ""}
-            className="min-w-[180px] flex-1 rounded border border-slate-300 bg-[#eef4fb] px-2 py-1 text-[11px]"
+            className={readOnlyCls}
           />
-        </label>
+        </div>
       </div>
 
       <div className="space-y-3 p-4">
-        <div className="rounded-t bg-[#5b9bd5] px-3 py-1.5 text-[12px] font-bold text-white">
-          Mantenimiento de Multas Administrativas
-        </div>
+        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+          <div className="flex items-center gap-2 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white px-3 py-2">
+            <div className="h-3.5 w-0.5 rounded-full bg-sat-cyan" />
+            <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+              Mantenimiento de Multas Administrativas
+            </span>
+          </div>
 
-        <div className="border border-slate-300">
-          <div className="bg-[#dce9f5] px-2 py-1 text-[11px] font-bold text-[#1f4e79]">
-            Multas Administrativas
+          <div className="border-b border-slate-100 px-3 py-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              Multas Administrativas
+            </span>
           </div>
 
           {notice && (
-            <div className="border-b border-slate-200 bg-emerald-50 px-3 py-1.5 text-[10px] text-emerald-700">
+            <div className="border-b border-emerald-100 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-700">
               {notice}
             </div>
           )}
@@ -196,7 +216,7 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
               <button
                 type="button"
                 onClick={() => void loadPage(page)}
-                className="rounded border border-red-300 bg-white px-2 py-0.5 text-[10px] font-medium"
+                className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 text-[10px] font-medium text-white transition hover:bg-red-700"
               >
                 Reintentar
               </button>
@@ -205,32 +225,39 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
 
           <div className="overflow-x-auto">
             <table
-              className="w-full min-w-[980px] border-collapse text-[10px]"
+              className="w-full min-w-[980px] border-collapse"
               data-testid="multas-admin-grid"
               role="grid"
             >
-              <thead className="bg-[#e8eef5] text-[#1f2937]">
+              <thead className="bg-gradient-to-r from-sat-navy to-[#1e3050]">
                 <tr>
                   {COLUMNAS.map((head) => (
                     <th
                       key={head}
-                      className="border-b border-r border-slate-300 px-2 py-1.5 text-left font-semibold uppercase"
+                      className={`border-b border-white/5 px-2 py-2 text-[9px] font-semibold uppercase text-white/90 whitespace-nowrap ${
+                        NUMERIC_COLUMNS.has(head) ? "text-right" : "text-left"
+                      }`}
                     >
                       {head}
                     </th>
                   ))}
                   <th
                     aria-label="Acciones"
-                    className="border-b border-slate-300 px-2 py-1.5"
-                  />
+                    className="border-b border-white/5 px-2 py-2 text-center text-[9px] font-semibold uppercase text-white/90"
+                  >
+                    Acciones
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-100">
                 {loading && (
                   <tr>
-                    <td colSpan={COLUMNAS.length + 1} className="py-8 text-center">
-                      <span className="inline-flex items-center gap-2 text-slate-500">
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                    <td
+                      colSpan={COLUMNAS.length + 1}
+                      className="py-8 text-center text-xs text-slate-500"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin text-sat-cyan" />
                         Cargando multas...
                       </span>
                     </td>
@@ -239,11 +266,15 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
 
                 {!loading && !error && rows.length === 0 && (
                   <tr>
-                    <td
-                      colSpan={COLUMNAS.length + 1}
-                      className="py-10 text-center text-slate-500"
-                    >
-                      No se encontraron registros
+                    <td colSpan={COLUMNAS.length + 1} className="py-12">
+                      <div className="flex flex-col items-center justify-center">
+                        <div className="mb-2 rounded-full bg-slate-100 p-3">
+                          <SearchX size={22} className="text-slate-300" />
+                        </div>
+                        <p className="text-sm font-medium text-slate-500">
+                          No se encontraron registros
+                        </p>
+                      </div>
                     </td>
                   </tr>
                 )}
@@ -253,44 +284,44 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
                   rows.map((row, idx) => (
                     <tr
                       key={row.numeroMulta}
-                      className={`border-b border-slate-200 ${
-                        idx % 2 === 0 ? "bg-white" : "bg-slate-50/60"
+                      className={`transition hover:bg-slate-50 ${
+                        idx % 2 === 0 ? "bg-white" : "bg-slate-50/40"
                       }`}
                     >
-                      <td className="border-r border-slate-100 px-2 py-1.5 text-slate-500">
+                      <td className="px-2 py-1.5 font-mono text-[10px] text-slate-400">
                         {(page - 1) * PAGE_SIZE + idx + 1}
                       </td>
-                      <td className="border-r border-slate-100 px-2 py-1.5">
+                      <td className="px-2 py-1.5 text-[10px] text-slate-600">
                         {row.preimpreso}
                       </td>
-                      <td className="border-r border-slate-100 px-2 py-1.5">
+                      <td className="px-2 py-1.5 text-[10px] text-slate-600">
                         {row.annoMulta}
                       </td>
-                      <td className="border-r border-slate-100 px-2 py-1.5 font-mono">
+                      <td className="px-2 py-1.5 font-mono text-[10px] text-slate-700">
                         {row.numeroMulta}
                       </td>
-                      <td className="border-r border-slate-100 px-2 py-1.5">
+                      <td className="px-2 py-1.5 text-[10px] text-slate-600">
                         {row.fechaMulta}
                       </td>
-                      <td className="max-w-[200px] truncate border-r border-slate-100 px-2 py-1.5">
+                      <td className="max-w-[200px] truncate px-2 py-1.5 text-[10px] text-slate-600">
                         {row.infraccion}
                       </td>
-                      <td className="border-r border-slate-100 px-2 py-1.5 text-right font-mono">
+                      <td className="px-2 py-1.5 text-right font-mono text-[10px] text-slate-700">
                         {money(row.montoMulta)}
                       </td>
                       <td
-                        className="border-r border-slate-100 px-2 py-1.5 text-center"
+                        className="px-2 py-1.5 text-center text-[10px] text-slate-600"
                         title={row.descripcionEstado}
                       >
                         {row.estado}
                       </td>
-                      <td className="border-r border-slate-100 px-2 py-1.5 text-center">
+                      <td className="px-2 py-1.5 text-center text-[10px] text-slate-600">
                         {row.cantidad}
                       </td>
-                      <td className="border-r border-slate-100 px-2 py-1.5 text-right font-mono">
+                      <td className="px-2 py-1.5 text-right font-mono text-[10px] text-slate-600">
                         {money(row.base)}
                       </td>
-                      <td className="border-r border-slate-100 px-2 py-1.5">
+                      <td className="px-2 py-1.5 text-[10px] text-slate-600">
                         {row.fechaNotificacion}
                       </td>
                       <td className="px-2 py-1.5">
@@ -298,7 +329,7 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
                           {row.eResolucion === "1" && (
                             <span title="Multa con resolución">
                               <CheckCircle2
-                                size={12}
+                                size={13}
                                 className="text-emerald-500"
                               />
                             </span>
@@ -311,18 +342,18 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
                             }}
                             title="Editar Multa Administrativa"
                             aria-label={`Editar multa ${row.numeroMulta}`}
-                            className="rounded p-0.5 text-slate-400 transition hover:bg-sat-cyan/10 hover:text-sat-cyan focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
+                            className="rounded p-1 text-slate-400 transition hover:bg-sat-cyan/10 hover:text-sat-cyan focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
                           >
-                            <Pencil size={12} />
+                            <Pencil size={13} />
                           </button>
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(row)}
                             title="Eliminar Multa Administrativa"
                             aria-label={`Eliminar multa ${row.numeroMulta}`}
-                            className="rounded p-0.5 text-slate-400 transition hover:bg-red-50 hover:text-red-500 focus:outline-none focus:ring-2 focus:ring-red-300"
+                            className="rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-500 focus:outline-none focus:ring-2 focus:ring-red-300"
                           >
-                            <Trash2 size={12} />
+                            <Trash2 size={13} />
                           </button>
                         </div>
                       </td>
@@ -332,10 +363,9 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
             </table>
           </div>
 
-          {/* Barra de paginación estilo legacy */}
           {!error && (
             <div
-              className="flex items-center justify-between border-t border-slate-200 bg-[#eef2f7] px-2 py-1 text-[10px] text-slate-600"
+              className="flex items-center justify-between border-t border-slate-200 bg-white px-3 py-2 text-xs text-slate-500"
               data-testid="multas-admin-pagination"
             >
               <div className="flex items-center gap-1">
@@ -344,7 +374,7 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
                   disabled={page <= 1}
                   onClick={() => handlePageChange(1)}
                   aria-label="Primera página"
-                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 disabled:opacity-40"
+                  className="inline-flex items-center rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                 >
                   «
                 </button>
@@ -353,7 +383,7 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
                   disabled={page <= 1}
                   onClick={() => handlePageChange(page - 1)}
                   aria-label="Anterior"
-                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 disabled:opacity-40"
+                  className="inline-flex items-center rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                 >
                   ‹
                 </button>
@@ -365,7 +395,7 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
                   disabled={page >= totalPages}
                   onClick={() => handlePageChange(page + 1)}
                   aria-label="Siguiente"
-                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 disabled:opacity-40"
+                  className="inline-flex items-center rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                 >
                   ›
                 </button>
@@ -374,7 +404,7 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
                   disabled={page >= totalPages}
                   onClick={() => handlePageChange(totalPages)}
                   aria-label="Última página"
-                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 disabled:opacity-40"
+                  className="inline-flex items-center rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                 >
                   »
                 </button>
@@ -388,28 +418,30 @@ export default function MultasAdminClient({ codigo, onClose }: Props) {
           )}
         </div>
 
-        <div className="flex items-center gap-2 border border-slate-300 bg-slate-50 px-3 py-2">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
               setNotice(null);
               setModal({});
             }}
-            className="rounded border border-[#7ea6c9] bg-gradient-to-b from-white to-[#dce9f5] px-3 py-1 text-[11px] font-medium text-slate-700 hover:from-[#eef4fb] hover:to-[#c9def2]"
+            className="inline-flex items-center gap-1.5 rounded-md bg-sat-cyan px-3.5 py-1.5 text-[11px] font-medium text-white transition hover:bg-cyan-600 focus:outline-none focus:ring-2 focus:ring-sat-cyan/40 active:scale-[0.98]"
           >
+            <Plus size={12} />
             Nuevo
           </button>
           <button
             type="button"
             onClick={handleRecibo}
-            className="rounded border border-[#7ea6c9] bg-gradient-to-b from-white to-[#dce9f5] px-3 py-1 text-[11px] font-medium text-slate-700 hover:from-[#eef4fb] hover:to-[#c9def2]"
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-sat-navy focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
           >
+            <ReceiptText size={12} />
             Recibo
           </button>
           <button
             type="button"
             onClick={handleSalir}
-            className="rounded border border-[#7ea6c9] bg-gradient-to-b from-white to-[#dce9f5] px-3 py-1 text-[11px] font-medium text-slate-700 hover:from-[#eef4fb] hover:to-[#c9def2]"
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-sat-navy focus:outline-none focus:ring-2 focus:ring-sat-cyan/40"
           >
             Salir
           </button>
